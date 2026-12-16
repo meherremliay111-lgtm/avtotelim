@@ -39,7 +39,7 @@ export const ResultsStatsView: React.FC<ResultsStatsViewProps> = ({
             İmtahan Nəticələri və Statistika
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Rəsmi 100 bonus balı qiymətləndirməsi · Bütün sessiyalar brauzerdə yadda saxlanılır
+            Rəsmi 100 bonus balı qiymətləndirməsi
           </p>
         </div>
 

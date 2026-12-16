@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { useAccount } from './useAccount';
 import {
   Award,
   BookOpen,
@@ -31,9 +32,7 @@ import {
   WeatherType,
 } from './sim/types';
 
-type AppTab = 'launcher' | 'signs' | 'rules' | 'results';
-
-const STORAGE_KEY = 'avtotelim_az_results_v1';
+type AppTab = 'launcher' | 'signs' | 'rules' | 'results' | 'admin';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('launcher');
@@ -48,28 +47,11 @@ export default function App() {
   const [vehicleColor, setVehicleColor] = useState<VehicleColorId>('marina_bay');
 
   // Exam history & AI debrief bridge
-  const [results, setResults] = useState<ExamResultSummary[]>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as ExamResultSummary[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const account = useAccount();
+  const {results} = account;
   const [aiQuestionBridge, setAiQuestionBridge] = useState('');
   const [aiContextBridge, setAiContextBridge] = useState('');
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(results));
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [results]);
-
-  const handleSaveResult = useCallback((summary: ExamResultSummary) => {
-    setResults((prev) => [summary, ...prev]);
-  }, []);
+  const handleSaveResult = account.save;
 
   const handleAnalyzeExam = useCallback((summary: ExamResultSummary) => {
     const vList =
@@ -106,6 +88,7 @@ export default function App() {
     [mode, environment, weather, timeOfDay, trafficDensity, vehicleColor]
   );
 
+  if (account.loading) return <main className="min-h-screen bg-slate-950 p-8 text-slate-100">Hesab yoxlanılır...</main>;
   if (isDriving) {
     return (
       <SimulatorView
@@ -133,7 +116,7 @@ export default function App() {
             </div>
             <div>
               <div className="font-display text-base font-bold tracking-tight text-white">
-                AvtoTəlim AZ
+                Avtotelim
               </div>
               <div className="text-[11px] text-slate-400">
                 3D Sürücülük Simulyatoru · YHQ &amp; DYP
@@ -191,7 +174,14 @@ export default function App() {
               <Award className="h-3.5 w-3.5" />
               Nəticələr ({results.length})
             </button>
+            {account.isAdmin && <button type="button" onClick={() => {setActiveTab('admin'); void account.loadStats();}} className="rounded-lg border border-sky-700 px-3 py-2 text-xs text-sky-300">Admin paneli</button>}
           </nav>
+          <div className="flex items-center gap-2 text-xs">
+            {account.session ? <>
+              <span className="max-w-40 truncate text-slate-300">{account.session.user.user_metadata?.full_name || account.session.user.email}</span>
+              <button type="button" onClick={() => {setActiveTab('launcher'); void account.signOut();}} className="rounded-lg border border-slate-700 px-3 py-2">Çıxış</button>
+            </> : <button type="button" disabled={!account.configured} className="rounded-lg bg-white px-3 py-2 font-semibold text-slate-900 disabled:opacity-50" onClick={() => void account.signIn()}>Google ilə daxil ol</button>}
+          </div>
 
           {/* Right: Direct Exam Launch */}
           <button
@@ -208,6 +198,15 @@ export default function App() {
         </div>
       </header>
 
+      {account.error && <div role="alert" className="mx-auto my-3 max-w-7xl rounded-lg bg-red-950 p-3 text-sm text-red-200">{account.error}</div>}
+      {activeTab === 'admin' && account.isAdmin && <main className="mx-auto max-w-7xl p-6">
+        <h1 className="text-2xl font-bold">Admin paneli</h1>
+        <p className="my-2 text-sm text-slate-400">Ümumi platforma statistikası</p>
+        <button type="button" onClick={() => void account.loadStats()} className="my-3 rounded-lg bg-sky-600 px-4 py-2 text-sm">Yenilə</button>
+        {account.stats ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{[
+          ['İstifadəçilər',account.stats.users], ['Nəticələr',account.stats.results], ['Məqbul',account.stats.passed], ['Orta bal',account.stats.average_score],
+        ].map(([label,value]) => <div key={label} className="rounded-xl bg-slate-900 p-5"><p className="text-sm text-slate-400">{label}</p><p className="mt-2 text-2xl font-bold">{value}</p></div>)}</div> : <p>Statistika yüklənir...</p>}
+      </main>}
       {activeTab === 'signs' && <RoadSignsAcademy />}
       {activeTab === 'rules' && (
         <RulesAndLawView
@@ -215,10 +214,11 @@ export default function App() {
           initialAiContext={aiContextBridge}
         />
       )}
+      {activeTab === 'results' && <div className="mx-auto max-w-7xl px-4 pt-4 text-sm text-slate-400">{account.session ? (account.syncing ? 'Nəticələr sinxronlaşdırılır...' : 'Nəticələr Google hesabınıza bağlı saxlanılır.') : 'Qonaq rejimi: nəticələr yalnız bu brauzerdə qalır; hesaba avtomatik köçürülmür.'} {account.session && <button type="button" onClick={() => void account.refresh()} className="ml-2 text-sky-400 underline">Yenilə</button>}</div>}
       {activeTab === 'results' && (
         <ResultsStatsView
           results={results}
-          onClear={() => setResults([])}
+          onClear={account.clear}
           onAnalyzeExam={handleAnalyzeExam}
         />
       )}
@@ -573,6 +573,7 @@ export default function App() {
           </div>
         </main>
       )}
+      <footer className="mx-auto max-w-7xl px-4 py-6 text-xs text-slate-400"><a href="/privacy.html" className="underline">Məxfilik siyasəti</a></footer>
     </div>
   );
 }
