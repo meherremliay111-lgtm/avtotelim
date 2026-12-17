@@ -16,7 +16,7 @@ const hash=b=>createHash('sha256').update(b).digest('hex');
 
 async function probe(page) {
   await page.addInitScript(()=>{
-    const stats={draws:0,oscillators:[],connections:new WeakMap(),analyser:null};
+    const stats={draws:0,oscillators:[],connections:new WeakMap(),targets:new WeakMap(),analyser:null};
     window.__validation=stats;
     for(const method of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']){
       const proto=WebGL2RenderingContext.prototype;
@@ -28,6 +28,8 @@ async function probe(page) {
       const osc=createOscillator.apply(this,args);
       stats.oscillators.push(osc);return osc;
     };
+    const setTarget=AudioParam.prototype.setTargetAtTime;
+    AudioParam.prototype.setTargetAtTime=function(value,...args){stats.targets.set(this,value);return setTarget.call(this,value,...args);};
     const connect=AudioNode.prototype.connect;
     AudioNode.prototype.connect=function(dest,...rest){
       if(dest instanceof AudioNode) {
@@ -44,13 +46,17 @@ async function probe(page) {
         let node=osc;
         for(let i=0;i<3;i++) node=stats.connections.get(node)?.[0];
         if(!node||!(node instanceof GainNode))return null;
-        const analyser=osc.context.createAnalyser();analyser.fftSize=2048;
+        const analyser=osc.context.createAnalyser();analyser.fftSize=8192;analyser.smoothingTimeConstant=0.1;
         node.connect(analyser);stats.analyser=analyser;stats.engineGain=node;
       }
       const samples=new Float32Array(stats.analyser.fftSize);
       stats.analyser.getFloatTimeDomainData(samples);
       const rms=Math.sqrt(samples.reduce((sum,x)=>sum+x*x,0)/samples.length);
-      return {rms,pitch:osc.frequency.value,context:osc.context.state,gain:stats.engineGain.gain.value,voices:stats.oscillators.slice(0,3).map(o=>o.type)};
+      const freq=new Float32Array(stats.analyser.frequencyBinCount);
+      stats.analyser.getFloatFrequencyData(freq);
+      let peak=1;
+      for(let i=2;i<Math.min(450,freq.length);i++) if(freq[i]>freq[peak])peak=i;
+      return {rms,pitch:osc.frequency.value,pitchTarget:stats.targets.get(osc.frequency),peakHz:peak*osc.context.sampleRate/stats.analyser.fftSize,context:osc.context.state,gain:stats.engineGain.gain.value,gainTarget:stats.targets.get(stats.engineGain.gain),voices:stats.oscillators.slice(0,3).map(o=>o.type)};
     };
   });
 }
@@ -84,14 +90,23 @@ try {
       await page.getByRole('button',{name:/Kəmər \[B\]/}).click();
       await page.keyboard.press('b'); // unlock audio by keyboard, then restore seat belt
       await page.keyboard.press('b');
-      await waitAudio(page,.001);
+      await page.waitForFunction(()=>{const s=window.__validation.sample();return s&&s.context==='running'&&s.rms>.001&&s.pitchTarget>20&&s.pitchTarget<80;},null,{timeout:30000});
+      await page.waitForTimeout(1000);
       const idle=await audio(page);assert.equal(idle.voices.length,3);
-      if(mode==='automatic')idlePitches.push([model,idle.pitch]);
+      console.log('IDLE '+label+' '+JSON.stringify(idle));
+      if(mode==='automatic')idlePitches.push([model,idle.pitchTarget]);
+      let rev;
       await page.keyboard.down('w');
       try {
-        await page.waitForFunction(base=>{const s=window.__validation.sample();return s&&s.pitch>base*1.4&&s.rms>0.001;},idle.pitch,{timeout:30000});
+        await page.waitForFunction(base=>{const s=window.__validation.sample();return s&&s.pitchTarget>base*1.4&&s.rms>0.001;},idle.pitchTarget,{timeout:30000});
+        await page.waitForTimeout(900);
+        rev=await audio(page);
+        console.log('REV '+label+' '+JSON.stringify(rev));
+        assert(rev.peakHz>idle.peakHz*1.15,'Measured audio spectrum did not change on acceleration');
+      } catch (error) {
+        console.error('Audio diagnostics: '+JSON.stringify(await audio(page))+' HUD: '+(await page.locator('header').innerText()));
+        throw error;
       } finally {await page.keyboard.up('w');}
-      const rev=await audio(page);
       await page.getByRole('button',{name:'Səsi söndür'}).click();
       await waitQuiet(page);
       await page.getByRole('button',{name:'Səsi aç'}).click();
@@ -142,7 +157,7 @@ try {
       const draws=await page.evaluate(()=>window.__validation.draws);
       assert(draws>150);
       assert.deepEqual(errors,[]);
-      console.log(JSON.stringify({PASS:label,drawCalls:draws,idlePitchHz:idle.pitch,idleRms:idle.rms,revPitchHz:rev.pitch,revRms:rev.rms,speedKmh:moving,stoppedSpeedKmh:stopped,camera:'changed',reverse:true,mute:true}));
+      console.log(JSON.stringify({PASS:label,drawCalls:draws,idlePitchHz:idle.pitchTarget,idlePeakHz:idle.peakHz,idleRms:idle.rms,revPitchHz:rev.pitchTarget,revPeakHz:rev.peakHz,revRms:rev.rms,speedKmh:moving,stoppedSpeedKmh:stopped,camera:'changed',reverse:true,mute:true}));
       await page.getByRole('button',{name:'Çıxış',exact:true}).click();
       await page.getByRole('button',{name:/360° önizləmə/}).waitFor();
     }catch(e){
@@ -150,6 +165,7 @@ try {
       console.error('FAIL '+label+' '+e.stack);
       await page.screenshot({path:'validation-artifacts/'+index+'-'+mode+'-failure.png'}).catch(()=>{});
     }finally{await context.close();}
+    if(index===0 && mode==='automatic' && failures.length) throw new Error(failures.join('\n'));
   }
  }
  console.log('Idle engine frequencies:',JSON.stringify(idlePitches));
