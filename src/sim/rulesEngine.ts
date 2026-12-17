@@ -3,6 +3,7 @@ import {
   GameMode,
   PoliceInteractionState,
   TimeOfDay,
+  TransmissionMode,
   TrainingState,
   VehicleTelemetry,
   ViolationRecord,
@@ -98,7 +99,8 @@ export class RulesEngine {
       onNavPrompt?: (
         key: 'nav_turn_right' | 'nav_turn_left' | 'nav_straight' | 'nav_crosswalk' | 'nav_stop_line'
       ) => void;
-    }
+    },
+    private readonly transmission: TransmissionMode = 'automatic'
   ) {
     this.mode = mode;
     this.environment = environment;
@@ -135,8 +137,8 @@ export class RulesEngine {
       },
       {
         id: 'gear_drive',
-        title: '2. Əl əyləcini endirin və D rejiminə keçin',
-        instruction: 'Əl əyləcini buraxın ([H]) və avtomatik sürətlər qutusunu D (Hərəkət) rejiminə keçirin.',
+        title: this.transmission === 'manual' ? '2. Muftanı basıb 1-ci pilləni seçin' : '2. Əl əyləcini endirin və D rejiminə keçin',
+        instruction: this.transmission === 'manual' ? 'Muftanı [Shift] ilə basın, 1-ci pilləni seçin, əl əyləcini [H] buraxın. Qaz verərək muftanı buraxın.' : 'Əl əyləcini buraxın ([H]) və avtomatik sürətlər qutusunu D (Hərəkət) rejiminə keçirin.',
         ruleRef: 'PDF səh. 58–59',
         completed: false,
       },
@@ -173,8 +175,8 @@ export class RulesEngine {
       },
       {
         id: 'safe_park',
-        title: '6. Sağa siqnalla təhlükəsiz dayanma (P)',
-        instruction: 'Sağa dönmə siqnalını verin, tam dayanın və P (Parking) rejiminə keçin.',
+        title: this.transmission === 'manual' ? '6. Sağa siqnalla təhlükəsiz dayanma (N + əl əyləci)' : '6. Sağa siqnalla təhlükəsiz dayanma (P)',
+        instruction: this.transmission === 'manual' ? 'Sağa siqnal verin, muftanı basaraq tam dayanın, N seçin və əl əyləcini [H] çəkin.' : 'Sağa dönmə siqnalını verin, tam dayanın və P (Parking) rejiminə keçin.',
         ruleRef: 'PDF səh. 40, 74–75',
         completed: false,
       },
@@ -722,7 +724,7 @@ export class RulesEngine {
 
     // 13. Exam mode completion check (600m clean route + safe parking)
     if (this.mode === 'exam' && !this.examFinished) {
-      if (telemetry.distanceMeters >= 600 && telemetry.speedKmh <= 2 && telemetry.gear === 'P') {
+      if (telemetry.distanceMeters >= 600 && telemetry.speedKmh <= 2 && this.isParked(telemetry)) {
         this.examFinished = true;
         this.examPassed = this.score >= 70;
         this.examFailReason = this.examPassed ? null : 'Keçid balı toplanmadı.';
@@ -733,6 +735,10 @@ export class RulesEngine {
     this.lastX = telemetry.x;
     this.lastZ = telemetry.z;
     this.hasLastPos = true;
+  }
+
+  private isParked(t: VehicleTelemetry): boolean {
+    return this.transmission === 'manual' ? t.manualGear === 'N' && t.handbrakeEngaged : t.gear === 'P';
   }
 
   private updateTrainingProgress(t: VehicleTelemetry): void {
@@ -746,7 +752,7 @@ export class RulesEngine {
 
     if (current.id === 'seatbelt' && t.seatbeltFastened) {
       done = true;
-    } else if (current.id === 'gear_drive' && !t.handbrakeEngaged && t.gear === 'D') {
+    } else if (current.id === 'gear_drive' && !t.handbrakeEngaged && t.gear === 'D' && (this.transmission !== 'manual' || t.manualGear === 1)) {
       done = true;
     } else if (current.id === 'signal_start' && t.indicators !== 'none' && t.speedKmh >= 20) {
       done = true;
@@ -756,7 +762,7 @@ export class RulesEngine {
       else if (this.weather !== 'fog' && this.timeOfDay === 'day' && t.distanceMeters >= 130) done = true;
     } else if (current.id === 'distance_practice' && t.distanceMeters >= 320) {
       done = true;
-    } else if (current.id === 'safe_park' && t.distanceMeters >= 320 && t.speedKmh <= 2 && t.gear === 'P') {
+    } else if (current.id === 'safe_park' && t.distanceMeters >= 320 && t.speedKmh <= 2 && this.isParked(t)) {
       done = true;
     }
 

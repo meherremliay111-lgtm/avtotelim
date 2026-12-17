@@ -11,6 +11,7 @@ import {
   CameraMode,
   ControlInputs,
   GearMode,
+  ManualGear,
   HeadlightMode,
   HudSnapshot,
   IndicatorState,
@@ -55,7 +56,7 @@ export class SimulatorEngine {
   private physics: VehiclePhysics;
   private traffic!: TrafficManager;
   private rules!: RulesEngine;
-  private audio = new SimAudioEngine();
+  private audio: SimAudioEngine;
 
   // Lighting & Weather
   private sunLight!: THREE.DirectionalLight;
@@ -133,7 +134,8 @@ export class SimulatorEngine {
   ) {
     this.container = container;
     this.config = { ...config };
-    this.physics = new VehiclePhysics(getVehicleProfile(config.vehicleModel));
+    this.physics = new VehiclePhysics(getVehicleProfile(config.vehicleModel), config.transmission);
+    this.audio = new SimAudioEngine(getVehicleProfile(config.vehicleModel));
     this.onHudUpdate = onHudUpdate;
     this.onToast = onToast;
 
@@ -216,7 +218,7 @@ export class SimulatorEngine {
 
     // Build BMW M5
     const colorHex = getVehicleColorHex(this.config.vehicleColor);
-    this.bmw = buildBmwM5(colorHex, this.config.mode === 'training', getVehicleProfile(this.config.vehicleModel));
+    this.bmw = buildBmwM5(colorHex, this.config.mode === 'training', getVehicleProfile(this.config.vehicleModel), this.config.transmission);
     this.physics.reset(this.world.startPos.x, this.world.startPos.z, this.world.startPos.heading);
     this.bmw.group.position.set(this.physics.x, 0, this.physics.z);
     this.bmw.group.rotation.y = this.physics.heading;
@@ -312,7 +314,8 @@ export class SimulatorEngine {
         onNavPrompt: (key) => {
           this.audio.playPoliceSpeech(key, { cooldownSec: 14 });
         },
-      }
+      },
+      this.config.transmission
     );
   }
 
@@ -384,6 +387,7 @@ export class SimulatorEngine {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.clearControls);
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.handleContextRestored);
   }
@@ -424,7 +428,10 @@ export class SimulatorEngine {
     if (e.repeat) return;
 
     if (code === 'KeyC') this.toggleCamera();
-    else if (code === 'KeyR') this.setGear(this.physics.gear === 'R' ? 'D' : 'R');
+    else if (code === 'KeyR') {
+      if (this.config.transmission === 'manual') this.setManualGear('R');
+      else this.setGear(this.physics.gear === 'R' ? 'D' : 'R');
+    }
     else if (code === 'KeyE') this.triggerInteract();
     else if (code === 'KeyB') this.toggleSeatbelt();
     else if (code === 'KeyH') this.toggleHandbrake();
@@ -436,10 +443,21 @@ export class SimulatorEngine {
     else if (code === 'KeyK') this.triggerHorn(true);
     else if (code === 'KeyI') this.toggleEngine();
     else if (code === 'KeyO') this.triggerDoor();
+    else if (this.config.transmission === 'manual' && /^Digit[1-5]$/.test(code)) this.setManualGear(Number(code.slice(-1)) as ManualGear);
+    else if (this.config.transmission === 'manual' && (code === 'Digit0' || code === 'KeyN')) this.setManualGear('N');
     else if (code === 'Digit1') this.setGear('P');
     else if (code === 'Digit2') this.setGear('R');
     else if (code === 'Digit3') this.setGear('N');
     else if (code === 'Digit4') this.setGear('D');
+  };
+
+  private clearControls = (): void => {
+    this.keys.clear();
+    this.inputs.throttle = 0;
+    this.inputs.brake = 0;
+    this.inputs.clutch = false;
+    this.inputs.steerTarget = null;
+    if (this.hornActive) this.triggerHorn(false);
   };
 
   private handleKeyUp = (e: KeyboardEvent): void => {
@@ -463,6 +481,19 @@ export class SimulatorEngine {
   public setTouchSteerTarget(val: number | null): void {
     this.audio.ensureStarted();
     this.inputs.steerTarget = val;
+  }
+
+  public toggleTouchClutch(): void {
+    this.inputs.clutch = !this.inputs.clutch;
+    this.physics.clutchPressed = Boolean(this.inputs.clutch) || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    this.emitHud();
+  }
+
+  public setManualGear(gear: ManualGear): void {
+    if (this.config.transmission !== 'manual') return;
+    const clutch = Boolean(this.inputs.clutch) || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    if (!this.physics.setManualGear(gear, clutch)) this.onToast?.('Muftanı basın və sürətə uyğun pillə seçin. Geri ötürmə üçün avtomobili dayandırın.');
+    this.emitHud();
   }
 
   public setGear(gear: GearMode): void {
@@ -509,7 +540,13 @@ export class SimulatorEngine {
 
   public toggleEngine(): void {
     this.audio.ensureStarted();
+    if (!this.engineRunning && this.config.transmission === 'manual' && this.physics.manualGear !== 'N' &&
+        !this.inputs.clutch && !this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) {
+      this.onToast?.('Mühərriki işə salmaq üçün muftanı basın və ya N seçin.');
+      return;
+    }
     this.engineRunning = !this.engineRunning;
+    this.physics.stalled = false;
     if (this.engineRunning) {
       this.audio.playEngineStartup();
       this.onToast?.(getVehicleProfile(this.config.vehicleModel).name + ' mühərriki işə salındı.');
@@ -574,6 +611,7 @@ export class SimulatorEngine {
     this.keys.clear();
     this.inputs.throttle = 0;
     this.inputs.brake = 0;
+    this.inputs.clutch = false;
     this.inputs.handbrake = false;
     this.inputs.steerInput = 0;
     this.inputs.steerTarget = null;
@@ -706,6 +744,7 @@ export class SimulatorEngine {
 
     const effectiveInputs: ControlInputs = {
       throttle: Math.max(kbGas, this.inputs.throttle),
+      clutch: Boolean(this.inputs.clutch) || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
       brake: Math.max(kbBrake, this.inputs.brake),
       handbrake: this.handbrakeEngaged,
       steerInput: kbLeft - kbRight, // +1 left, -1 right
@@ -720,6 +759,12 @@ export class SimulatorEngine {
       this.handbrakeEngaged,
       this.engineRunning
     );
+
+    if (this.engineRunning && this.physics.stalled) {
+      this.engineRunning = false;
+      this.audio.playEngineShutdown();
+      this.onToast?.('Mühərrik söndü! Muftanı basın və I düyməsi ilə yenidən işə salın.');
+    }
 
     // Traffic & Collision step
     const collision = this.traffic.update(
@@ -827,6 +872,7 @@ export class SimulatorEngine {
       weather: this.config.weather,
       timeOfDay: this.config.timeOfDay,
       nearCrowdStrength,
+      insideCabin: this.cameraMode === 'first',
     });
 
     // Emit HUD snapshot at ~15 Hz
@@ -999,6 +1045,7 @@ export class SimulatorEngine {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.clearControls);
 
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);

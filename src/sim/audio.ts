@@ -6,6 +6,7 @@ import {
   VehicleSfxKey,
 } from './audioTypes';
 import { EnvironmentType, TimeOfDay, WeatherType } from './types';
+import { getVehicleProfile, VEHICLE_STYLE, type VehicleProfile } from '../data/vehicleProfiles';
 
 const SETTINGS_STORAGE_KEY = 'avtotelim_audio_settings_v1';
 
@@ -123,6 +124,8 @@ interface QueuedSpeech {
 
 export class SimAudioEngine {
   private ctx: AudioContext | null = null;
+  private synth: { voices: OscillatorNode[]; filter: BiquadFilterNode; gain: GainNode } | null = null;
+  constructor(private readonly profile: VehicleProfile = getVehicleProfile()) {}
   private masterGain: GainNode | null = null;
   private buses: Record<BusName, GainNode | null> = {
     engine: null,
@@ -250,6 +253,34 @@ export class SimAudioEngine {
     });
 
     this.applyBusGains();
+
+    // Model-specific synthetic engine voice. It is filtered from inside the
+    // cabin and remains usable even if recorded loop files are unavailable.
+    const engineBus = this.buses.engine;
+    if (engineBus) {
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 650;
+      filter.Q.value = 0.65;
+      filter.connect(gain);
+      gain.connect(engineBus);
+      const setting = VEHICLE_STYLE[this.profile.id].sound;
+      const waves: OscillatorType[] = ['triangle', 'sine', 'sawtooth'];
+      const levels = [0.52, setting.bass * .39, setting.brightness * .23];
+      const voices = waves.map((wave, i) => {
+        const osc = this.ctx!.createOscillator();
+        osc.type = wave;
+        const voiceGain = this.ctx!.createGain();
+        voiceGain.gain.value = levels[i];
+        osc.connect(voiceGain);
+        voiceGain.connect(filter);
+        osc.start();
+        return osc;
+      });
+      this.synth = { voices, filter, gain };
+    }
 
     // Setup loop channels
     this.createLoopChannel('m5_idle', 'engine', true);
@@ -446,18 +477,30 @@ export class SimAudioEngine {
     weather: WeatherType;
     timeOfDay: TimeOfDay;
     nearCrowdStrength: number; // 0..1 when near crosswalk/pedestrians
+    insideCabin?: boolean;
   }): void {
     if (!this.ctx || this.ctx.state !== 'running' || this.disposed) return;
 
     const t = this.ctx.currentTime;
     const engineActive = params.active && params.engineRunning && !this.settings.muted;
 
+    if (this.synth) {
+      const spec = VEHICLE_STYLE[this.profile.id].sound;
+      const rpm = Math.max(650, Math.min(7200, params.rpm));
+      const hz = Math.max(25, rpm / 60 * spec.pulses * spec.pitch);
+      [1, 0.5, 2.01].forEach((ratio,i) => this.synth?.voices[i].frequency.setTargetAtTime(hz * ratio, t, 0.08));
+      const cabin = params.insideCabin ? 0.64 : 1;
+      this.synth.filter.frequency.setTargetAtTime((240 + rpm*0.23 + params.throttle*900)*cabin, t, 0.11);
+      const sampleMix = this.profile.id === 'bmw_m5' ? 0.55 : 1;
+      this.synth.gain.gain.setTargetAtTime(engineActive ? (0.034 + params.throttle * 0.088) * spec.volume * cabin * sampleMix : 0, t, 0.08);
+    }
+
     const idleCh = this.loopChannels.get('m5_idle');
     const midCh = this.loopChannels.get('m5_mid');
     const highCh = this.loopChannels.get('m5_high');
     const turboCh = this.loopChannels.get('m5_turbo');
 
-    if (engineActive) {
+    if (engineActive && this.profile.id === 'bmw_m5') {
       const rpm = Math.max(700, Math.min(7600, params.rpm));
       // Smooth weights across idle (700..2400), mid (1500..4600), high (3400..7500)
       const wIdle = Math.max(0, Math.min(1, 1 - (rpm - 1400) / 1400));
@@ -646,11 +689,11 @@ export class SimAudioEngine {
   }
 
   public playEngineStartup(): void {
-    this.playVehicleSfx('m5_startup', 0.78, 0.8);
+    if (this.profile.id === 'bmw_m5') this.playVehicleSfx('m5_startup', 0.78, 0.8);
   }
 
   public playEngineShutdown(): void {
-    this.playVehicleSfx('m5_shutdown', 0.72, 0.6);
+    if (this.profile.id === 'bmw_m5') this.playVehicleSfx('m5_shutdown', 0.72, 0.6);
   }
 
   public playDoorSound(): void {
@@ -860,6 +903,8 @@ export class SimAudioEngine {
       }
     }
     this.loopChannels.clear();
+    this.synth?.voices.forEach(voice => { try { voice.stop(); } catch { /* already stopped */ } });
+    this.synth = null;
     try {
       if (this.ctx && this.ctx.state !== 'closed') {
         void this.ctx.close();

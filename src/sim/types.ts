@@ -1,3 +1,5 @@
+export type TransmissionMode = 'automatic' | 'manual';
+export type ManualGear = 1 | 2 | 3 | 4 | 5 | 'N' | 'R';
 export type GearMode = 'P' | 'R' | 'N' | 'D';
 export type EnvironmentType = 'city' | 'village' | 'highway';
 export type WeatherType = 'sunny' | 'rain' | 'fog';
@@ -33,6 +35,7 @@ export interface SimulationConfig {
   trafficDensity: TrafficDensity;
   vehicleColor: VehicleColorId;
   vehicleModel?: VehicleModelId;
+  transmission?: TransmissionMode;
 }
 
 export interface VehicleTelemetry {
@@ -43,6 +46,9 @@ export interface VehicleTelemetry {
   rpm: number;
   gear: GearMode;
   autoGearStep: number; // 1..8 when in D
+  manualGear?: ManualGear;
+  clutchPressed?: boolean;
+  clutchEngagement?: number;
   steeringAngle: number; // radians (-0.6..0.6)
   fuelPercent: number;
   seatbeltFastened: boolean;
@@ -105,6 +111,7 @@ export interface TrainingState {
 
 export interface ExamResultSummary {
   vehicleModel?: VehicleModelId;
+  transmission?: TransmissionMode;
   id: string;
   dateIso: string;
   mode: GameMode;
@@ -139,6 +146,7 @@ export interface HudSnapshot {
 
 export interface ControlInputs {
   throttle: number; // 0..1
+  clutch?: boolean;
   brake: number; // 0..1
   handbrake: boolean;
   steerInput: number; // -1 (right) to +1 (left) or keyboard smooth

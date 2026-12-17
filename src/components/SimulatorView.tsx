@@ -33,6 +33,7 @@ import { SimulatorEngine } from '../sim/SimulatorEngine';
 import {
   ExamResultSummary,
   GearMode,
+  ManualGear,
   HudSnapshot,
   SimulationConfig,
   TimeOfDay,
@@ -48,6 +49,7 @@ interface SimulatorViewProps {
   onAnalyzeExamWithAi: (result: ExamResultSummary) => void;
 }
 
+const MANUAL_GEARS: ManualGear[] = ['R', 'N', 1, 2, 3, 4, 5];
 const GEAR_MODES: GearMode[] = ['P', 'R', 'N', 'D'];
 const STEERING_BADGES = { bmw_m5: 'M5', mercedes_e: 'E', toyota_prius: 'P', hyundai_elantra: 'EL', kia_rio: 'RIO', lada_2107: '2107' } as const;
 
@@ -102,6 +104,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
           trafficDensity: config.trafficDensity,
           vehicleColor: config.vehicleColor,
           vehicleModel: config.vehicleModel,
+          transmission: config.transmission,
         },
         (snapshot) => {
           setHud(snapshot);
@@ -130,6 +133,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
     config.trafficDensity,
     config.vehicleColor,
     config.vehicleModel,
+    config.transmission,
   ]);
 
   // Save finished exam automatically once
@@ -139,6 +143,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
       const summary: ExamResultSummary = {
         id: `exam_${Date.now()}`,
         vehicleModel: config.vehicleModel || 'bmw_m5',
+        transmission: config.transmission || 'automatic',
         dateIso: new Date().toISOString(),
         mode: config.mode,
         environment: config.environment,
@@ -291,7 +296,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
               {getVehicleProfile(config.vehicleModel).name} · {config.mode === 'exam' ? 'İmtahan Rejimi' : config.mode === 'training' ? 'Təlim Rejimi' : 'Sərbəst Sürüş'}
             </span>
             <span className="text-[11px] text-slate-400">
-              {t?.inZoneLabel || 'Yüklənir...'}
+              {t?.inZoneLabel || 'Yüklənir...'}{config.mode === 'exam' && config.transmission === 'manual' ? ' · Finiş: N + əl əyləci' : ''}
             </span>
           </div>
         </div>
@@ -311,14 +316,15 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
 
           <div className="flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2 py-1">
             <span className="font-mono text-sm font-bold text-amber-400 tabular-nums">
-              {t?.gear ?? 'P'}
-              {t?.gear === 'D' ? t.autoGearStep : ''}
+              {config.transmission === 'manual' ? (t?.manualGear ?? 'N') : (t?.gear ?? 'P')}
+              {config.transmission !== 'manual' && t?.gear === 'D' ? t.autoGearStep : ''}
             </span>
             <span className="text-[11px] text-slate-400 tabular-nums">
               {t?.rpm ?? 820} dövr
             </span>
           </div>
 
+          {config.transmission === 'manual' && <span className="text-[10px] text-sky-300" title="Muftanın vəziyyəti">{t?.clutchPressed ? 'Mufta basılıb' : 'Mufta buraxılıb'}</span>}
           {/* Active Speed Limit Sign */}
           <div
             className="flex h-9 w-9 items-center justify-center rounded-full border-[3px] border-red-600 bg-white font-mono text-xs font-extrabold text-slate-950 tabular-nums"
@@ -679,7 +685,10 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
             {/* Center: Automatic Gear Selector P-R-N-D + Safety & Lights */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex rounded-lg border border-slate-700 bg-slate-900 p-0.5">
-                {GEAR_MODES.map((g) => (
+                {config.transmission === 'manual' ? MANUAL_GEARS.map((g) => (
+                  <button key={g} type="button" aria-pressed={t?.manualGear === g} onClick={() => engineRef.current?.setManualGear(g)}
+                    className={`rounded-md px-2 py-1.5 font-mono text-xs font-bold ${t?.manualGear === g ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'}`}>{g}</button>
+                )) : GEAR_MODES.map((g) => (
                   <button
                     key={g}
                     type="button"
@@ -788,11 +797,16 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
 
             {/* Right: Touch Brake & Gas Pedals */}
             <div className="flex items-center gap-2">
+              {config.transmission === 'manual' && <button type="button" aria-pressed={Boolean(t?.clutchPressed)} onClick={() => engineRef.current?.toggleTouchClutch()}
+                className={`flex h-14 w-16 flex-col items-center justify-center rounded-xl border-2 text-xs font-bold ${t?.clutchPressed ? 'border-sky-400 bg-sky-600 text-white' : 'border-sky-700 bg-slate-900 text-sky-300'}`}>
+                MUFTA <span className="text-[10px] font-normal">[Shift]</span>
+              </button>}
               <button
                 type="button"
                 onPointerDown={() => engineRef.current?.setTouchBrake(1)}
                 onPointerUp={() => engineRef.current?.setTouchBrake(0)}
                 onPointerLeave={() => engineRef.current?.setTouchBrake(0)}
+                onPointerCancel={() => engineRef.current?.setTouchBrake(0)}
                 className={`flex h-14 w-16 flex-col items-center justify-center rounded-xl border-2 text-xs font-bold touch-none ${
                   t?.brakePressed
                     ? 'border-red-400 bg-red-600 text-white'
@@ -807,6 +821,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
                 onPointerDown={() => engineRef.current?.setTouchThrottle(1)}
                 onPointerUp={() => engineRef.current?.setTouchThrottle(0)}
                 onPointerLeave={() => engineRef.current?.setTouchThrottle(0)}
+                onPointerCancel={() => engineRef.current?.setTouchThrottle(0)}
                 className={`flex h-14 w-16 flex-col items-center justify-center rounded-xl border-2 text-xs font-bold touch-none ${
                   t?.gasPressed
                     ? 'border-emerald-400 bg-emerald-600 text-white'

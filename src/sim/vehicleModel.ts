@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { getVehicleProfile, type VehicleProfile } from '../data/vehicleProfiles';
+import { getVehicleProfile, VEHICLE_STYLE, type VehicleProfile } from '../data/vehicleProfiles';
+
+import type { TransmissionMode } from './types';
 
 export interface BmwM5Rig {
   group: THREE.Group;
@@ -63,7 +65,7 @@ function createPlateTexture(plateText: string, isPolice = false): THREE.CanvasTe
   return tex;
 }
 
-function createWheelAssembly(radius = 0.35, width = 0.26): { pivot: THREE.Group; rollGroup: THREE.Group } {
+function createWheelAssembly(radius = 0.35, width = 0.26, spokes = 10, classic = false): { pivot: THREE.Group; rollGroup: THREE.Group } {
   const pivot = new THREE.Group();
   const rollGroup = new THREE.Group();
 
@@ -88,35 +90,37 @@ function createWheelAssembly(radius = 0.35, width = 0.26): { pivot: THREE.Group;
     metalness: 0.4,
   });
 
-  // Tire cylinder
-  const tireGeo = new THREE.CylinderGeometry(radius, radius, width, 24);
+  // Rounded tire tread and sidewalls, with an open alloy face on either side.
+  const tireGeo = new THREE.CylinderGeometry(radius, radius, width, 40);
   tireGeo.rotateZ(Math.PI / 2);
   const tire = new THREE.Mesh(tireGeo, tireMat);
   tire.castShadow = true;
   rollGroup.add(tire);
-
-  // Inner barrel
-  const barrelGeo = new THREE.CylinderGeometry(radius * 0.68, radius * 0.68, width * 0.92, 20);
-  barrelGeo.rotateZ(Math.PI / 2);
-  const barrel = new THREE.Mesh(barrelGeo, darkRimMat);
-  rollGroup.add(barrel);
-
-  // 5-twin-spoke M alloy face
-  for (let i = 0; i < 5; i++) {
-    const angle = (i / 5) * Math.PI * 2;
-    const spokeGeo = new THREE.BoxGeometry(width * 0.14, radius * 1.24, 0.04);
-    const spoke = new THREE.Mesh(spokeGeo, rimMat);
-    spoke.rotation.x = angle;
-    spoke.position.x = width * 0.39 * (width > 0 ? 1 : -1);
-    // Keep spokes centered along X on both sides
-    spoke.position.x = 0;
-    rollGroup.add(spoke);
+  for (const side of [-1, 1]) {
+    const sidewall = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.87, radius * 0.105, 10, 40), tireMat);
+    sidewall.rotation.y = Math.PI / 2;
+    sidewall.position.x = side * width * 0.47;
+    rollGroup.add(sidewall);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.75, radius * 0.75, 0.022, 36), darkRimMat);
+    disc.rotation.z = Math.PI / 2;
+    disc.position.x = side * (width * 0.5 + 0.007);
+    rollGroup.add(disc);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.73, 0.014, 8, 36), rimMat);
+    ring.rotation.y = Math.PI / 2;
+    ring.position.x = side * (width * 0.5 + 0.026);
+    rollGroup.add(ring);
+    for (let i=0; i<spokes; i++) {
+      const a = i / spokes * Math.PI * 2;
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.025, radius * 0.52, classic ? 0.047 : 0.028), rimMat);
+      spoke.rotation.x = a;
+      spoke.position.set(side * (width * 0.5 + 0.026), Math.cos(a) * radius * 0.42, Math.sin(a) * radius * 0.42);
+      rollGroup.add(spoke);
+    }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.22, radius * 0.22, 0.03, 20), rimMat);
+    hub.rotation.z = Math.PI / 2;
+    hub.position.x = side * (width * 0.5 + 0.035);
+    rollGroup.add(hub);
   }
-
-  const hubGeo = new THREE.CylinderGeometry(0.075, 0.075, width * 0.98, 12);
-  hubGeo.rotateZ(Math.PI / 2);
-  const hub = new THREE.Mesh(hubGeo, rimMat);
-  rollGroup.add(hub);
 
   // Brake caliper (does not spin, attached to pivot)
   const caliperGeo = new THREE.BoxGeometry(0.12, 0.16, 0.11);
@@ -128,9 +132,42 @@ function createWheelAssembly(radius = 0.35, width = 0.26): { pivot: THREE.Group;
   return { pivot, rollGroup };
 }
 
-export function buildBmwM5(colorHex: string, showTrainingSign: boolean, profile: VehicleProfile = getVehicleProfile()): BmwM5Rig {
+function sculptedBody(profile: VehicleProfile): THREE.BufferGeometry {
+  const style = VEHICLE_STYLE[profile.id];
+  const sections = [
+    [-2.46, style.nose * 0.86, 0.37, 0.65],
+    [-2.19, style.nose * 0.94, 0.31, 0.77],
+    [-1.56, 0.94, 0.30, 0.83],
+    [-0.72, 0.95 * style.shoulder, 0.29, 0.84],
+    [0.72, 0.95 * style.shoulder, 0.29, 0.84],
+    [1.57, 0.94, 0.30, 0.84],
+    [2.25, style.deck, 0.32, 0.78],
+    [2.44, style.deck * 0.96, 0.38, 0.67],
+  ];
+  const points:number[] = [], indices:number[]=[];
+  const ring = 12;
+  for(const [z,w,bottom,top] of sections){
+    const h = (top-bottom)/2, cy=(top+bottom)/2;
+    for(let i=0;i<ring;i++){
+      const a = i/ring*Math.PI*2;
+      const c=Math.cos(a), d=Math.sin(a);
+      points.push(Math.sign(c)*Math.pow(Math.abs(c),0.36)*w,cy+Math.sign(d)*Math.pow(Math.abs(d),0.48)*h,z);
+    }
+  }
+  for(let i=0;i<sections.length-1;i++) for(let j=0;j<ring;j++){
+    const a=i*ring+j,b=i*ring+(j+1)%ring,c=a+ring,d=b+ring;
+    indices.push(a,b,c,b,d,c);
+  }
+  for(let j=1;j<ring-1;j++){indices.push(0,j+1,j);const a=(sections.length-1)*ring;indices.push(a,a+j,a+j+1);}
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+  geo.setIndex(indices);geo.computeVertexNormals();return geo;
+}
+
+export function buildBmwM5(colorHex: string, showTrainingSign: boolean, profile: VehicleProfile = getVehicleProfile(), transmission: TransmissionMode = 'automatic'): BmwM5Rig {
   const model = profile.id;
   const isBMW = model === 'bmw_m5';
+  const style = VEHICLE_STYLE[model];
   const group = new THREE.Group();
   const bodyTiltGroup = new THREE.Group();
   group.add(bodyTiltGroup);
@@ -172,9 +209,9 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean, profile:
   });
 
   // 1. Lower chassis & sculpted side skirts (BMW M5 proportions ~4.96m long x 1.90m wide)
-  const lowerBodyGeo = new THREE.BoxGeometry(1.88, 0.54, 4.86);
+  const lowerBodyGeo = sculptedBody(profile);
   const lowerBody = new THREE.Mesh(lowerBodyGeo, paintMat);
-  lowerBody.position.set(0, 0.56, 0);
+  lowerBody.position.set(0, 0, 0);
   lowerBody.castShadow = true;
   lowerBody.receiveShadow = true;
   bodyTiltGroup.add(lowerBody);
@@ -221,7 +258,7 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean, profile:
     }
   }
   // Hood
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.12, 1.56), paintMat);
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.76 * style.nose, 0.085, 1.56), paintMat);
   hood.position.set(0, 0.84, -1.62);
   hood.rotation.x = 0.06;
   hood.castShadow = true;
@@ -269,6 +306,33 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean, profile:
     );
     mirrorGlass.position.set(side * 1.03, 0.95, -0.485);
     bodyTiltGroup.add(mirrorGlass);
+  }
+
+  // Side glazing, door seams, sill trim and handles make each variant readable in profile.
+  for (const side of [-1,1]) {
+    for (const [start,end] of [[-0.70,0.10],[0.18,1.00]]) {
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(end-start,0.39),glassMat);
+      panel.rotation.y = side*Math.PI/2;
+      panel.position.set(side*0.765,1.12,(start+end)/2);
+      bodyTiltGroup.add(panel);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.022,0.027,end-start), model === 'mercedes_e' || model === 'lada_2107' ? chromeMat : trimMat);
+      trim.position.set(side*0.774,0.91,(start+end)/2);bodyTiltGroup.add(trim);
+    }
+    for (const z of [-0.15,0.9]) {
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.012,0.41,0.015), trimMat);
+      seam.position.set(side*0.947,0.58,z);bodyTiltGroup.add(seam);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.035,0.035,0.16), model === 'lada_2107' || model === 'mercedes_e' ? chromeMat : paintMat);
+      handle.position.set(side*0.962,0.76,z-0.13);bodyTiltGroup.add(handle);
+    }
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.07,0.065,2.28), model === 'lada_2107' ? chromeMat : trimMat);
+    sill.position.set(side*0.91,0.31,0);bodyTiltGroup.add(sill);
+    // Wheel arch lips in body colour, only subtly protruding.
+    for (const z of [-1.48,1.48]) {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(0.405,0.026,8,28,Math.PI),paintMat);
+      arch.rotation.y = Math.PI/2;
+      arch.position.set(side*0.945,0.35,z);
+      bodyTiltGroup.add(arch);
+    }
   }
 
   // Windshield & rear glass
@@ -353,7 +417,7 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean, profile:
     });
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.11, 0.08), hlMat);
     hl.scale.set(profile.lamp[0], profile.lamp[1], 1);
-    hl.position.set(side * 0.66, 0.61, -2.44);
+    hl.position.set(side * (model === 'lada_2107' ? 0.66 : 0.63), 0.65, -2.50);
     bodyTiltGroup.add(hl);
     headlightMeshes.push(hl);
 
@@ -417,17 +481,58 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean, profile:
     reverseLightMeshes.push(rev);
   }
 
-  // Interior Cockpit (Dashboard, Gauges, M5 Steering Wheel) — visible in First Person!
+  // Distinct trim, seats, instruments and centre console visible in cockpit.
+  const upholstery = new THREE.MeshStandardMaterial({color: style.upholstery, roughness:0.78});
+  const accentMat = new THREE.MeshStandardMaterial({color: style.accent, metalness:0.65, roughness:0.32});
+  for (const x of [-0.39,0.39]) {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.44,0.15,0.46),upholstery);
+    base.position.set(x,0.73,0.37);bodyTiltGroup.add(base);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.44,0.53,0.15),upholstery);
+    back.position.set(x,0.96,0.64);back.rotation.x=-0.12;bodyTiltGroup.add(back);
+    const headrest=new THREE.Mesh(new THREE.BoxGeometry(0.23,0.17,0.13),upholstery);
+    headrest.position.set(x,1.26,0.67);bodyTiltGroup.add(headrest);
+  }
+  const consoleBase=new THREE.Mesh(new THREE.BoxGeometry(0.25,0.18,0.64),upholstery);
+  consoleBase.position.set(0,0.72,-0.04);bodyTiltGroup.add(consoleBase);
+  const gearLever=new THREE.Mesh(new THREE.CylinderGeometry(0.018,0.023,transmission==='manual'?0.18:0.11,12),accentMat);
+  gearLever.position.set(0,0.91,-0.23);bodyTiltGroup.add(gearLever);
+  const gearKnob=new THREE.Mesh(new THREE.SphereGeometry(transmission==='manual'?0.047:0.039,16,10),trimMat);
+  gearKnob.position.set(0,transmission==='manual'?1.0:0.965,-0.23);bodyTiltGroup.add(gearKnob);
+  // Interior Cockpit — visible in First Person!
   const dashBase = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.28, 0.52), trimMat);
   dashBase.position.set(0, 0.78, -0.82);
   bodyTiltGroup.add(dashBase);
+  const fascia=new THREE.Mesh(new THREE.BoxGeometry(1.4,0.035,0.055),accentMat);
+  fascia.position.set(0,0.85,-0.54);bodyTiltGroup.add(fascia);
+  for (const x of [-0.64,0.04,0.2,0.64]) {
+    const vent=new THREE.Mesh(new THREE.BoxGeometry(0.13,0.055,0.025),trimMat);
+    vent.position.set(x,0.9,-0.55);bodyTiltGroup.add(vent);
+    for(let i=0;i<3;i++){
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.11,0.006,0.012),accentMat);
+      slat.position.set(x,0.883+i*0.015,-0.53);bodyTiltGroup.add(slat);
+    }
+  }
+  if(style.screen !== 'analog') {
+    const screenW=style.screen==='wide'?0.46:0.27;
+    const screen=new THREE.Mesh(new THREE.BoxGeometry(screenW,0.19,0.035), new THREE.MeshStandardMaterial({color:0x102d43,emissive:0x0b3454,emissiveIntensity:0.8,roughness:0.3}));
+    screen.position.set(style.screen==='wide'?-0.06:0.06,1.025,-0.70);bodyTiltGroup.add(screen);
+    for(let i=0;i<4;i++){
+      const line=new THREE.Mesh(new THREE.BoxGeometry(screenW*(0.40+i*0.09),0.009,0.006),new THREE.MeshBasicMaterial({color:style.accent}));
+      line.position.set(screen.position.x,0.97+i*0.033,-0.679);bodyTiltGroup.add(line);
+    }
+  } else {
+    for(const x of [-0.04,0.10,0.24]){
+      const dial=new THREE.Mesh(new THREE.CircleGeometry(0.039,24),new THREE.MeshBasicMaterial({color:0x161616}));
+      dial.position.set(x,0.94,-0.54);bodyTiltGroup.add(dial);
+    }
+  }
 
   const instrumentHood = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.22), carbonMat);
   instrumentHood.position.set(-0.36, 0.94, -0.78);
   bodyTiltGroup.add(instrumentHood);
 
   // Speed & RPM gauge discs + animated needles
-  const gaugeMat = new THREE.MeshBasicMaterial({ color: 0x090d16 });
+  const gaugeMat = new THREE.MeshBasicMaterial({ color: model==='lada_2107'?0x1a1712:0x090d16 });
   const speedGauge = new THREE.Mesh(new THREE.CircleGeometry(0.065, 20), gaugeMat);
   speedGauge.position.set(-0.44, 0.94, -0.668);
   bodyTiltGroup.add(speedGauge);
@@ -455,7 +560,7 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean, profile:
   steeringWheel.position.set(-0.36, 0.88, -0.54);
   steeringWheel.rotation.x = -0.32;
 
-  const wheelRim = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.022, 10, 28), carbonMat);
+  const wheelRim = new THREE.Mesh(new THREE.TorusGeometry(model==='lada_2107'?0.178:0.165, 0.022, 12, 36), model==='lada_2107'?upholstery:carbonMat);
   steeringWheel.add(wheelRim);
 
   const wheelHub = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 16), trimMat);
@@ -473,7 +578,7 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean, profile:
 
   const spokeBottom = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.14, 0.018), chromeMat);
   spokeBottom.position.y = -0.07;
-  steeringWheel.add(spokeBottom);
+  if (model !== 'lada_2107') steeringWheel.add(spokeBottom);
 
   const topStripe = new THREE.Mesh(
     new THREE.BoxGeometry(0.02, 0.045, 0.046),
@@ -527,19 +632,19 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean, profile:
   bodyTiltGroup.add(trainingRoofSign);
 
   // 4 Wheels (Front Z = -1.48, Rear Z = +1.48, X = ±0.88)
-  const fl = createWheelAssembly();
+  const fl = createWheelAssembly(0.35, isBMW ? 0.28 : 0.24, style.spokes, model==='lada_2107');
   fl.pivot.position.set(-0.88, 0.35, -1.48);
   group.add(fl.pivot);
 
-  const fr = createWheelAssembly();
+  const fr = createWheelAssembly(0.35, isBMW ? 0.28 : 0.24, style.spokes, model==='lada_2107');
   fr.pivot.position.set(0.88, 0.35, -1.48);
   group.add(fr.pivot);
 
-  const rl = createWheelAssembly();
+  const rl = createWheelAssembly(0.35, isBMW ? 0.28 : 0.24, style.spokes, model==='lada_2107');
   rl.pivot.position.set(-0.88, 0.35, 1.48);
   group.add(rl.pivot);
 
-  const rr = createWheelAssembly();
+  const rr = createWheelAssembly(0.35, isBMW ? 0.28 : 0.24, style.spokes, model==='lada_2107');
   rr.pivot.position.set(0.88, 0.35, 1.48);
   group.add(rr.pivot);
 

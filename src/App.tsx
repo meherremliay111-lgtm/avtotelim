@@ -19,6 +19,7 @@ import {
 import { ResultsStatsView } from './components/ResultsStatsView';
 import { RoadSignsAcademy } from './components/RoadSignsAcademy';
 import { RulesAndLawView } from './components/RulesAndLawView';
+import { VehiclePreview } from './components/VehiclePreview';
 import { SimulatorView } from './components/SimulatorView';
 import { BMW_M5_VARIANTS, TRAINING_MISSIONS } from './data/trafficRules';
 import { getVehicleProfile, VEHICLE_PROFILES } from './data/vehicleProfiles';
@@ -31,6 +32,7 @@ import {
   TrafficDensity,
   VehicleColorId,
   VehicleModelId,
+  TransmissionMode,
   WeatherType,
 } from './sim/types';
 
@@ -47,6 +49,7 @@ export default function App() {
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('day');
   const [trafficDensity, setTrafficDensity] = useState<TrafficDensity>('medium');
   const [vehicleModel, setVehicleModel] = useState<VehicleModelId>('bmw_m5');
+  const [transmission, setTransmission] = useState<TransmissionMode>('automatic');
   const [vehicleColor, setVehicleColor] = useState<VehicleColorId>('marina_bay');
 
   // Exam history & AI debrief bridge
@@ -89,8 +92,9 @@ export default function App() {
       trafficDensity,
       vehicleColor,
       vehicleModel,
+      transmission,
     }),
-    [mode, environment, weather, timeOfDay, trafficDensity, vehicleColor, vehicleModel]
+    [mode, environment, weather, timeOfDay, trafficDensity, vehicleColor, vehicleModel, transmission]
   );
 
   if (account.loading) return <main className="min-h-screen bg-slate-950 p-8 text-slate-100">Hesab yoxlanılır...</main>;
@@ -243,7 +247,7 @@ export default function App() {
                 Şəhər, kənd və magistral yollarında işıqforlar, DYP nizamlayıcısı, piyada keçidləri, dairəvi yolayrıcları və dinamik trafik şəraitində həm praktiki bacarıqlarınızı, həm də nəzəri biliklərinizi sınayın.
               </p>
               <div className="mt-3 text-xs text-slate-400">
-                Sürücünün gözündən (1-ci şəxs) və arxa (3-cü şəxs) kamera · Avtomatik P-R-N-D · Klaviatura və mobil sensor idarəetmə
+                Sürücünün gözündən (1-ci şəxs) və arxa (3-cü şəxs) kamera · Avtomatik və mexaniki sürətlər qutusu · Klaviatura və mobil sensor idarəetmə
               </div>
             </div>
 
@@ -294,7 +298,7 @@ export default function App() {
                     {
                       id: 'exam' as GameMode,
                       title: 'İmtahan Rejimi',
-                      desc: 'Rəsmi 100 bonus balı · 600 m marşrut · DYP hesabatı.',
+                      desc: '100 bonus balı · 600 m marşrut · DYP üslubunda hesabat.',
                     },
                   ].map((item) => (
                     <button
@@ -514,6 +518,18 @@ export default function App() {
                   />
                 </div>
 
+                <VehiclePreview profile={model} colorHex={selectedCar.colorHex} transmission={transmission} />
+                <div className="mt-4">
+                  <p className="mb-2 text-xs font-semibold text-slate-300">Sürətlər qutusunu seçin</p>
+                  <div role="group" aria-label="Sürətlər qutusu" className="grid grid-cols-2 gap-2">
+                    {(['automatic','manual'] as const).map(value => <button key={value} type="button" aria-pressed={transmission === value} onClick={() => setTransmission(value)}
+                      className={`rounded-xl border px-3 py-3 text-xs font-semibold ${transmission === value ? 'border-sky-400 bg-sky-950 text-sky-200' : 'border-slate-700 bg-slate-950 text-slate-300'}`}>
+                      {value === 'automatic' ? 'Avtomatik · P R N D' : 'Mexaniki · 1–5 R N'}
+                    </button>)}
+                  </div>
+                  {transmission === 'manual' && <p className="mt-2 text-xs text-slate-400">Təlim üçün: Shift — mufta, 1–5 — pillə, 0/N — neytral, R — geri. Muftanı basaraq pilləni seçin.</p>}
+                </div>
+
                 {/* Color Variants */}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {BMW_M5_VARIANTS.map((variant) => (
@@ -548,14 +564,14 @@ export default function App() {
                   </div>
                   <div className="rounded-xl border border-slate-800 bg-slate-950 p-2.5">
                     <div className="text-slate-400">Sürətlər qutusu</div>
-                    <div className="mt-0.5 font-semibold text-white">P / R / N / D (simulyator)</div>
+                    <div className="mt-0.5 font-semibold text-white">{transmission === 'manual' ? '5 pillə + N / R · mufta' : 'P / R / N / D'}</div>
                   </div>
                   <div className="rounded-xl border border-slate-800 bg-slate-950 p-2.5">
                     <div className="text-slate-400">Kateqoriya</div>
                     <div className="mt-0.5 font-semibold text-white">{selectedCar.category}</div>
                   </div>
                 </div>
-                <p className="mt-3 text-[11px] text-slate-400">3D modellər stilizə olunub; sürüş göstəriciləri təlim üçün simulyasiya edilir.</p>
+                <p className="mt-3 text-[11px] text-slate-400">Kuzov, salon, mühərrik səsi və ötürmələr təlim üçün stilizə edilmiş simulyasiyadır; zavod spesifikasiyası deyil.</p>
               </section>
 
               {/* Keyboard & Touch Reference */}
@@ -572,7 +588,7 @@ export default function App() {
                     <span className="font-mono font-bold text-sky-400">A / D (← / →)</span> — Sükan
                   </div>
                   <div className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-2">
-                    <span className="font-mono font-bold text-sky-400">R / 1–4</span> — P-R-N-D qutusu
+                    <span className="font-mono font-bold text-sky-400">{transmission === 'manual' ? 'Shift / 0–5 / R' : 'R / 1–4'}</span> — {transmission === 'manual' ? 'Mufta və pillələr' : 'P-R-N-D qutusu'}
                   </div>
                   <div className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-2">
                     <span className="font-mono font-bold text-sky-400">Q / Z / F</span> — Dönmə / Qəza işığı

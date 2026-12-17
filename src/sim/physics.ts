@@ -1,6 +1,8 @@
 import { getVehicleProfile, type VehicleProfile } from '../data/vehicleProfiles';
-import { ControlInputs, GearMode, VehicleTelemetry, WeatherType } from './types';
+import { ControlInputs, GearMode, ManualGear, TransmissionMode, VehicleTelemetry, WeatherType } from './types';
 
+const MANUAL_MAX_SPEEDS = [0, 42, 78, 116, 165, 260];
+const MANUAL_TORQUE = [0, 1, 0.75, 0.55, 0.4, 0.3];
 const GEAR_MAX_SPEEDS = [0, 42, 74, 112, 152, 194, 235, 260, 285];
 
 export class VehiclePhysics {
@@ -12,13 +14,20 @@ export class VehiclePhysics {
   public rpm = 820;
   public gear: GearMode = 'P';
   public autoGearStep = 1;
+  public manualGear: ManualGear = 'N';
+  public clutchEngagement = 0;
+  public clutchPressed = false;
+  public stalled = false;
+  private stallTime = 0;
   public fuelPercent = 88;
   public pitchAngle = 0;
   public rollAngle = 0;
   public wheelSpinAngle = 0;
   public distanceMeters = 0;
 
-  constructor(private readonly profile: VehicleProfile = getVehicleProfile()) {}
+  constructor(private readonly profile: VehicleProfile = getVehicleProfile(), public readonly transmission: TransmissionMode = 'automatic') {
+    if (transmission === 'manual') this.gear = 'N';
+  }
   private get wheelbase() { return this.profile.wheelbase; }
   private get maxSteer() { return this.profile.steering; }
 
@@ -29,14 +38,32 @@ export class VehiclePhysics {
     this.speedMs = 0;
     this.steeringAngle = 0;
     this.rpm = 820;
-    this.gear = 'P';
+    this.gear = this.transmission === 'manual' ? 'N' : 'P';
     this.autoGearStep = 1;
+    this.manualGear = 'N';
+    this.clutchEngagement = 0;
+    this.clutchPressed = false;
+    this.stalled = false;
+    this.stallTime = 0;
     this.pitchAngle = 0;
     this.rollAngle = 0;
     this.distanceMeters = 0;
   }
 
+  public setManualGear(next: ManualGear, clutch: boolean): boolean {
+    if (this.transmission !== 'manual' || !clutch) return false;
+    if (next === 'R' && Math.abs(this.speedMs) > 0.8) return false;
+    if (typeof next === 'number' && this.speedMs < -0.8) return false;
+    if (typeof next === 'number' && Math.abs(this.speedMs * 3.6) > MANUAL_MAX_SPEEDS[next] * 1.08) return false;
+    this.manualGear = next;
+    this.gear = typeof next === 'number' ? 'D' : next;
+    this.clutchEngagement = 0;
+    this.stallTime = 0;
+    return true;
+  }
+
   public setGear(nextGear: GearMode): boolean {
+    if (this.transmission === 'manual') return false;
     const speedKmh = Math.abs(this.speedMs * 3.6);
     if (nextGear === 'P' && speedKmh > 4) return false;
     if ((nextGear === 'R' && this.speedMs > 1.5) || (nextGear === 'D' && this.speedMs < -1.5)) {
@@ -70,8 +97,30 @@ export class VehiclePhysics {
     this.steeringAngle += (targetSteer - this.steeringAngle) * Math.min(1, steerRate * clampedDt);
 
     // 2. Longitudinal acceleration & braking
+    const manual = this.transmission === 'manual';
+    this.clutchPressed = Boolean(inputs.clutch);
     let driveForce = 0;
-    if (engineRunning && this.fuelPercent > 0) {
+    if (manual) {
+      this.clutchEngagement = this.clutchPressed ? 0 : Math.min(1, this.clutchEngagement + clampedDt * 1.45);
+      const gear = this.manualGear;
+      const driving = gear !== 'N';
+      const lowSpeed = speedKmh < (typeof gear === 'number' ? gear === 1 ? 3 : gear * 6 : 3);
+      if (engineRunning && driving && this.clutchEngagement > 0.9 && lowSpeed &&
+          (inputs.throttle < 0.2 || handbrakeEngaged || inputs.brake > 0.5 || (typeof gear === 'number' && gear > 1))) {
+        this.stallTime += clampedDt;
+        if (this.stallTime > 0.65) this.stalled = true;
+      } else this.stallTime = 0;
+      if (!engineRunning || !driving || this.stalled || this.fuelPercent <= 0) driveForce = 0;
+      else if (typeof gear === 'number') {
+        const gearCap = Math.min(this.profile.maxSpeedKmh, MANUAL_MAX_SPEEDS[gear]);
+        const torque = Math.max(0, 1 - Math.pow(speedKmh / gearCap, 2));
+        const coupling = this.clutchEngagement;
+        driveForce = inputs.throttle * this.profile.acceleration * MANUAL_TORQUE[gear] * torque * gripFactor * coupling;
+        if (inputs.throttle < 0.06 && speedKmh > 6) driveForce -= 0.65 * coupling;
+      } else if (gear === 'R') {
+        driveForce = -inputs.throttle * 3.2 * Math.max(0, 1 - speedKmh / 32) * this.clutchEngagement * gripFactor;
+      }
+    } else if (engineRunning && this.fuelPercent > 0) {
       if (this.gear === 'D') {
         // Automatic transmission creep (~7 km/h) when brake is released
         if (inputs.throttle > 0.02) {
@@ -97,6 +146,7 @@ export class VehiclePhysics {
 
     const prevSpeed = this.speedMs;
     this.speedMs += (driveForce - aeroDrag - rollingDrag) * clampedDt;
+    if (manual && Math.sign(prevSpeed) !== Math.sign(this.speedMs) && Math.abs(driveForce) < 0.7) this.speedMs = 0;
 
     if (brakePower > 0.05) {
       const decel = brakePower * clampedDt;
@@ -132,7 +182,16 @@ export class VehiclePhysics {
 
     // 4. Simulated 8-speed M Steptronic RPM & gear step
     const absKmh = Math.abs(this.speedMs * 3.6);
-    if (this.gear === 'D') {
+    if (manual) {
+      const gear = this.manualGear;
+      const freeRpm = 820 + inputs.throttle * 4900;
+      const cap = typeof gear === 'number' ? MANUAL_MAX_SPEEDS[gear] : 32;
+      const wheelRpm = Math.max(800, Math.min(7000, absKmh / cap * 6500));
+      const coupled = gear === 'N' ? 0 : this.clutchEngagement;
+      const targetRpm = engineRunning && !this.stalled ? freeRpm * (1 - coupled) + wheelRpm * coupled : 0;
+      this.autoGearStep = typeof gear === 'number' ? gear : 1;
+      this.rpm += (targetRpm - this.rpm) * Math.min(1, 7 * clampedDt);
+    } else if (this.gear === 'D') {
       let step = 1;
       for (let g = 1; g <= 8; g++) {
         if (absKmh <= GEAR_MAX_SPEEDS[g]) {
@@ -184,6 +243,9 @@ export class VehiclePhysics {
     base.rpm = Math.round(this.rpm);
     base.gear = this.gear;
     base.autoGearStep = this.autoGearStep;
+    base.manualGear = this.transmission === 'manual' ? this.manualGear : undefined;
+    base.clutchPressed = this.transmission === 'manual' ? this.clutchPressed : undefined;
+    base.clutchEngagement = this.transmission === 'manual' ? this.clutchEngagement : undefined;
     base.steeringAngle = this.steeringAngle;
     base.fuelPercent = Number(this.fuelPercent.toFixed(1));
     base.distanceMeters = Math.round(this.distanceMeters);

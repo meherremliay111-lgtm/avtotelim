@@ -27,3 +27,13 @@ export const VEHICLE_PROFILES: Record<VehicleModelId, VehicleProfile> = {
 export function getVehicleProfile(id?: VehicleModelId): VehicleProfile {
   return (id && VEHICLE_PROFILES[id]) || VEHICLE_PROFILES.bmw_m5;
 }
+
+// Original, model-inspired visual and audio presets for the training simulator.
+export const VEHICLE_STYLE = {
+  bmw_m5: { cabin: 'İdman salonu', upholstery: 0x202631, accent: 0x93a6b9, screen: 'wide', spokes: 10, shoulder: 1.0, nose: 0.94, deck: 0.83, sound: { pulses: 4, pitch: 0.82, bass: 0.96, brightness: 0.62, volume: 0.9 } },
+  mercedes_e: { cabin: 'Komfort salonu', upholstery: 0x9d7759, accent: 0xb9b2a4, screen: 'wide', spokes: 12, shoulder: 0.99, nose: 0.9, deck: 0.88, sound: { pulses: 3, pitch: 0.93, bass: 0.8, brightness: 0.45, volume: 0.67 } },
+  toyota_prius: { cabin: 'Hibrid salonu', upholstery: 0x374c52, accent: 0x80dfd7, screen: 'center', spokes: 5, shoulder: 0.96, nose: 0.84, deck: 0.88, sound: { pulses: 2, pitch: 1.28, bass: 0.36, brightness: 0.26, volume: 0.32 } },
+  hyundai_elantra: { cabin: 'Rəqəmsal salon', upholstery: 0x313b48, accent: 0x82b1e5, screen: 'wide', spokes: 7, shoulder: 1.0, nose: 0.87, deck: 0.84, sound: { pulses: 2, pitch: 1.08, bass: 0.67, brightness: 0.62, volume: 0.55 } },
+  kia_rio: { cabin: 'Kompakt salon', upholstery: 0x42464d, accent: 0xc9d0d8, screen: 'center', spokes: 4, shoulder: 0.95, nose: 0.91, deck: 0.81, sound: { pulses: 2, pitch: 1.17, bass: 0.52, brightness: 0.76, volume: 0.57 } },
+  lada_2107: { cabin: 'Klassik analoq salon', upholstery: 0x674938, accent: 0xc4a177, screen: 'analog', spokes: 6, shoulder: 0.99, nose: 0.99, deck: 0.96, sound: { pulses: 2, pitch: 0.97, bass: 0.86, brightness: 0.94, volume: 0.79 } },
+} as const;
