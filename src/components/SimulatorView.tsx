@@ -49,6 +49,7 @@ interface SimulatorViewProps {
 }
 
 const GEAR_MODES: GearMode[] = ['P', 'R', 'N', 'D'];
+const STEERING_BADGES = { bmw_m5: 'M5', mercedes_e: 'E', toyota_prius: 'P', hyundai_elantra: 'EL', kia_rio: 'RIO', lada_2107: '2107' } as const;
 
 export const SimulatorView: React.FC<SimulatorViewProps> = ({
   config,
@@ -625,7 +626,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
                 <div className="h-1.5 w-full bg-slate-700" />
                 <div className="absolute bottom-1/2 h-1/2 w-1.5 translate-y-full bg-slate-700" />
                 <div className="z-10 flex h-7 w-7 items-center justify-center rounded-full border border-sky-500 bg-slate-950 text-[10px] font-bold text-sky-400">
-                  M5
+                  {STEERING_BADGES[getVehicleProfile(config.vehicleModel).id]}
                 </div>
               </div>
 
