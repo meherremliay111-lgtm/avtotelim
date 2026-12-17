@@ -1,0 +1,35 @@
+name: Isolated 3D and audio validation
+on:
+  push:
+    branches: ['test/3d-audio-validation']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulator-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install project and browser test dependencies
+        run: npm install --no-save --package-lock=false playwright
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Build application
+        run: npm run build
+      - name: Run real browser integration tests (WebGL 2 and Web Audio)
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/avtotelim-preview.log 2>&1 &
+          for i in {1..30}; do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          node tests/3d-audio-e2e.mjs
+      - name: Save validation screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3d-audio-validation
+          path: validation-artifacts/
+          retention-days: 3
+          if-no-files-found: ignore
