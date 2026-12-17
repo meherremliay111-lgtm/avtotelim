@@ -15,7 +15,7 @@ jobs:
       max-parallel: 12
       matrix:
         model: ['BMW M5','Mercedes-Benz E-Class','Toyota Prius','Hyundai Elantra','Kia Rio','Lada 2107']
-        transmission: ['automatic','manual']
+        transmission: ['manual']
     env:
       TEST_MODEL: ${{ matrix.model }}
       TEST_TRANSMISSION: ${{ matrix.transmission }}

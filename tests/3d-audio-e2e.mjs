@@ -114,6 +114,7 @@ try {
       await waitQuiet(page);
       await page.getByRole('button',{name:'Səsi aç'}).click();
       await waitAudio(page,.001);
+      console.log('AUDIO PASS '+label);
 
       const before=await page.locator('canvas').screenshot();
       await page.getByRole('button',{name:/Arxa \[C\]/}).click();
@@ -143,12 +144,13 @@ try {
       try{await waitSpeed(page,'stopped');}finally{await page.keyboard.up('s');}
       const stopped=await speed(page);
       assert(stopped<=1);
+      console.log('FORWARD/BRAKE PASS '+label+' speed='+moving+' stop='+stopped);
       if(mode==='manual'){
         // Stall may occur when stopping in gear; restart with clutch.
         await page.getByRole('button',{name:/MUFTA/}).click();
         await page.getByRole('button',{name:'N',exact:true}).click();
         await page.getByRole('button',{name:'R',exact:true}).click();
-        const start=page.getByRole('button',{name:'Mühərrik Start / Stop (I)'});
+        const start=page.locator('button[title="Mühərrik Start / Stop (I)"]');
         if((await start.getAttribute('class')).includes('border-red')) await start.click();
         await page.getByRole('button',{name:/MUFTA/}).click();
       }else await page.getByRole('button',{name:'R',exact:true}).click();
