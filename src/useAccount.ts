@@ -59,7 +59,7 @@ export function useAccount() {
   const signIn = async () => {
     if (!supabase) { setError('Google girişi hələ konfiqurasiya edilməyib.'); return; }
     setError('');
-    const {error: err} = await supabase.auth.signInWithOAuth({provider: 'google', options: {redirectTo: window.location.origin + '/'}});
+    const {error: err} = await supabase.auth.signInWithOAuth({provider: 'google', options: {redirectTo: window.location.origin + '/', queryParams: {prompt: 'select_account'}}});
     if (err) setError('Google ilə giriş mümkün olmadı. Bir daha cəhd edin.');
   };
   const signOut = async () => {
