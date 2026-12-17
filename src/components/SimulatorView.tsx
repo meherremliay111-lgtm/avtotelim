@@ -61,6 +61,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
   const savedExamRef = useRef(false);
 
   const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [startupError, setStartupError] = useState<'webgl' | 'other' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => loadAudioSettings());
@@ -73,26 +74,47 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
   useEffect(() => {
     if (!mountRef.current) return;
     savedExamRef.current = false;
-
-    const engine = new SimulatorEngine(
-      mountRef.current,
-      {
-        mode: config.mode,
-        environment: config.environment,
-        weather: config.weather,
-        timeOfDay: config.timeOfDay,
-        trafficDensity: config.trafficDensity,
-        vehicleColor: config.vehicleColor,
-        vehicleModel: config.vehicleModel,
-      },
-      (snapshot) => {
-        setHud(snapshot);
-      },
-      (msg) => {
-        setToast(msg);
-        window.setTimeout(() => setToast(null), 4000);
+    setStartupError(null);
+    // WebGL 2 is required by the 3D engine. Do not crash the entire app
+    // when hardware acceleration or graphics support is unavailable.
+    try {
+      const probe = document.createElement('canvas').getContext('webgl2');
+      if (!probe) {
+        setStartupError('webgl');
+        return;
       }
-    );
+      probe.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      setStartupError('webgl');
+      return;
+    }
+
+    let engine: SimulatorEngine;
+    try {
+      engine = new SimulatorEngine(
+        mountRef.current,
+        {
+          mode: config.mode,
+          environment: config.environment,
+          weather: config.weather,
+          timeOfDay: config.timeOfDay,
+          trafficDensity: config.trafficDensity,
+          vehicleColor: config.vehicleColor,
+          vehicleModel: config.vehicleModel,
+        },
+        (snapshot) => {
+          setHud(snapshot);
+        },
+        (msg) => {
+          setToast(msg);
+          window.setTimeout(() => setToast(null), 4000);
+        }
+      );
+    } catch (error) {
+      console.error('3D simulator startup failed:', error);
+      setStartupError(error instanceof Error && /webgl|graphics context/i.test(error.message) ? 'webgl' : 'other');
+      return;
+    }
     engineRef.current = engine;
 
     return () => {
@@ -225,6 +247,26 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
         : t?.headlights === 'high'
           ? 'Uzaq'
           : 'Duman';
+
+  if (startupError) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-950 p-5 text-slate-100">
+        <section role="alert" className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-6 sm:p-8">
+          <AlertTriangle className="mb-4 h-10 w-10 text-amber-400" aria-hidden="true" />
+          <h1 className="text-xl font-bold text-white">3D simulyator açıla bilmədi</h1>
+          <p className="mt-2 text-sm text-sky-300">Seçilmiş maşın: {getVehicleProfile(config.vehicleModel).name}</p>
+          <p className="mt-4 text-sm leading-relaxed text-slate-300">
+            {startupError === 'webgl'
+              ? 'Bu cihazda və ya brauzerdə WebGL 2 qrafik dəstəyi aktiv deyil. Brauzerin qrafik sürətləndirmə ayarını yoxlayın, brauzeri yenidən başladın və ya başqa uyğun cihazda cəhd edin.'
+              : '3D səhnə başladılarkən gözlənilməz xəta yarandı. Ana səhifəyə qayıdıb yenidən cəhd edin.'}
+          </p>
+          <button type="button" onClick={onExit} className="mt-6 flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-3 text-sm font-semibold text-slate-950 hover:bg-sky-400">
+            <X className="h-4 w-4" aria-hidden="true" /> Ana səhifəyə qayıt
+          </button>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 select-none">
