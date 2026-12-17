@@ -21,6 +21,7 @@ import { RoadSignsAcademy } from './components/RoadSignsAcademy';
 import { RulesAndLawView } from './components/RulesAndLawView';
 import { SimulatorView } from './components/SimulatorView';
 import { BMW_M5_VARIANTS, TRAINING_MISSIONS } from './data/trafficRules';
+import { getVehicleProfile, VEHICLE_PROFILES } from './data/vehicleProfiles';
 import {
   EnvironmentType,
   ExamResultSummary,
@@ -29,6 +30,7 @@ import {
   TimeOfDay,
   TrafficDensity,
   VehicleColorId,
+  VehicleModelId,
   WeatherType,
 } from './sim/types';
 
@@ -44,6 +46,7 @@ export default function App() {
   const [weather, setWeather] = useState<WeatherType>('sunny');
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('day');
   const [trafficDensity, setTrafficDensity] = useState<TrafficDensity>('medium');
+  const [vehicleModel, setVehicleModel] = useState<VehicleModelId>('bmw_m5');
   const [vehicleColor, setVehicleColor] = useState<VehicleColorId>('marina_bay');
 
   // Exam history & AI debrief bridge
@@ -73,6 +76,7 @@ export default function App() {
     setActiveTab('rules');
   }, []);
 
+  const model = getVehicleProfile(vehicleModel);
   const selectedCar =
     BMW_M5_VARIANTS.find((v) => v.colorId === vehicleColor) ?? BMW_M5_VARIANTS[0];
 
@@ -84,8 +88,9 @@ export default function App() {
       timeOfDay,
       trafficDensity,
       vehicleColor,
+      vehicleModel,
     }),
-    [mode, environment, weather, timeOfDay, trafficDensity, vehicleColor]
+    [mode, environment, weather, timeOfDay, trafficDensity, vehicleColor, vehicleModel]
   );
 
   if (account.loading) return <main className="min-h-screen bg-slate-950 p-8 text-slate-100">Hesab yoxlanılır...</main>;
@@ -232,7 +237,7 @@ export default function App() {
                 Azərbaycan Respublikası Yol Hərəkəti Qaydaları · B Kateqoriyası
               </div>
               <h1 className="mt-1.5 font-display text-2xl font-bold tracking-tight text-white sm:text-4xl">
-                BMW M5 ilə 3D Sürücülük və İmtahan Simulyatoru
+                3D Sürücülük və İmtahan Simulyatoru
               </h1>
               <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
                 Şəhər, kənd və magistral yollarında işıqforlar, DYP nizamlayıcısı, piyada keçidləri, dairəvi yolayrıcları və dinamik trafik şəraitində həm praktiki bacarıqlarınızı, həm də nəzəri biliklərinizi sınayın.
@@ -251,6 +256,9 @@ export default function App() {
                 <Play className="h-4 w-4 fill-current" />
                 Sürüşə Başla ({mode === 'training' ? 'Təlim' : mode === 'exam' ? 'İmtahan' : 'Sərbəst'})
               </button>
+              <a href="#masin-secimi" className="flex items-center justify-center gap-2 rounded-xl border border-sky-700 px-5 py-2.5 text-xs font-semibold text-sky-300 hover:bg-sky-950">
+                <Car className="h-4 w-4"/> Maşın seçimi · {model.name}
+              </a>
               <button
                 type="button"
                 onClick={() => setActiveTab('signs')}
@@ -473,22 +481,32 @@ export default function App() {
               </section>
             </div>
 
-            {/* Right Column: BMW M5 Selector & Controls Guide */}
+            {/* Right Column: Avtomobil Selector & Controls Guide */}
             <div className="space-y-6 lg:col-span-5">
-              <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+              <section id="masin-secimi" className="scroll-mt-24 rounded-2xl border border-slate-800 bg-slate-900 p-5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-sm font-bold text-white">
                     <Car className="h-4 w-4 text-sky-400" />
-                    Avtomobil Seçimi: BMW M5
+                    Maşın seçimi
                   </div>
-                  <span className="font-mono text-xs text-slate-400">AZ {selectedCar.plateNumber}</span>
+                  <span className="font-mono text-xs text-slate-400">AZ {model.plate}</span>
                 </div>
 
+                <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="Avtomobil modelini seçin">
+                  {Object.values(VEHICLE_PROFILES).map((car) => (
+                    <button key={car.id} type="button" aria-pressed={vehicleModel === car.id}
+                      onClick={() => setVehicleModel(car.id)}
+                      className={`flex min-w-0 items-center gap-2 rounded-xl border p-3 text-left transition ${vehicleModel === car.id ? 'border-sky-400 bg-sky-950/50 text-white' : 'border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-500'}`}>
+                      <Car className={`h-5 w-5 shrink-0 ${vehicleModel === car.id ? 'text-sky-400' : 'text-slate-500'}`}/>
+                      <span className="min-w-0"><span className="block text-xs font-semibold">{car.name}</span><span className="mt-0.5 block text-[11px] text-slate-400">{car.description}</span></span>
+                    </button>
+                  ))}
+                </div>
                 {/* Color Preview Banner */}
                 <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 p-4">
                   <div>
-                    <div className="font-display text-lg font-bold text-white">{selectedCar.name}</div>
-                    <div className="mt-0.5 text-xs text-slate-400">{selectedCar.subtitle}</div>
+                    <div className="font-display text-lg font-bold text-white">{model.name}</div>
+                    <div className="mt-0.5 text-xs text-slate-400">{model.drivingStyle}</div>
                   </div>
                   <div
                     className="h-12 w-12 shrink-0 rounded-xl border-2 border-white/30 shadow-inner"
@@ -513,7 +531,7 @@ export default function App() {
                         className="h-3.5 w-3.5 rounded-full border border-white/30"
                         style={{ backgroundColor: variant.colorHex }}
                       />
-                      {variant.subtitle.split(' · ')[0]}
+                      {({marina_bay:'Mavi',frozen_black:'Qara',alpine_white:'Ağ',toronto_red:'Qırmızı',donington_grey:'Boz'})[variant.colorId]}
                     </button>
                   ))}
                 </div>
@@ -521,22 +539,23 @@ export default function App() {
                 {/* Technical Specs */}
                 <div className="mt-4 grid grid-cols-2 gap-2.5 text-xs">
                   <div className="rounded-xl border border-slate-800 bg-slate-950 p-2.5">
-                    <div className="text-slate-400">Mühərrik</div>
-                    <div className="mt-0.5 font-semibold text-white">{selectedCar.engine}</div>
+                    <div className="text-slate-400">Kuzov</div>
+                    <div className="mt-0.5 font-semibold text-white">{model.description}</div>
                   </div>
                   <div className="rounded-xl border border-slate-800 bg-slate-950 p-2.5">
-                    <div className="text-slate-400">Güc</div>
-                    <div className="mt-0.5 font-semibold text-white tabular-nums">{selectedCar.powerHp} a.g.</div>
+                    <div className="text-slate-400">Simulyatorun sürət həddi</div>
+                    <div className="mt-0.5 font-semibold text-white tabular-nums">{model.maxSpeedKmh} km/saat</div>
                   </div>
                   <div className="rounded-xl border border-slate-800 bg-slate-950 p-2.5">
                     <div className="text-slate-400">Sürətlər qutusu</div>
-                    <div className="mt-0.5 font-semibold text-white">{selectedCar.transmission}</div>
+                    <div className="mt-0.5 font-semibold text-white">P / R / N / D (simulyator)</div>
                   </div>
                   <div className="rounded-xl border border-slate-800 bg-slate-950 p-2.5">
                     <div className="text-slate-400">Kateqoriya</div>
                     <div className="mt-0.5 font-semibold text-white">{selectedCar.category}</div>
                   </div>
                 </div>
+                <p className="mt-3 text-[11px] text-slate-400">3D modellər stilizə olunub; sürüş göstəriciləri təlim üçün simulyasiya edilir.</p>
               </section>
 
               {/* Keyboard & Touch Reference */}

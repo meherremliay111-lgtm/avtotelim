@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { getVehicleProfile } from '../data/vehicleProfiles';
 import { getVehicleColorHex } from '../data/trafficRules';
 import { SimAudioEngine } from './audio';
 import { AudioSettings, PedestrianSpeechKey } from './audioTypes';
@@ -51,7 +52,7 @@ export class SimulatorEngine {
 
   private world!: WorldData;
   private bmw!: BmwM5Rig;
-  private physics = new VehiclePhysics();
+  private physics: VehiclePhysics;
   private traffic!: TrafficManager;
   private rules!: RulesEngine;
   private audio = new SimAudioEngine();
@@ -132,6 +133,7 @@ export class SimulatorEngine {
   ) {
     this.container = container;
     this.config = { ...config };
+    this.physics = new VehiclePhysics(getVehicleProfile(config.vehicleModel));
     this.onHudUpdate = onHudUpdate;
     this.onToast = onToast;
 
@@ -214,7 +216,7 @@ export class SimulatorEngine {
 
     // Build BMW M5
     const colorHex = getVehicleColorHex(this.config.vehicleColor);
-    this.bmw = buildBmwM5(colorHex, this.config.mode === 'training');
+    this.bmw = buildBmwM5(colorHex, this.config.mode === 'training', getVehicleProfile(this.config.vehicleModel));
     this.physics.reset(this.world.startPos.x, this.world.startPos.z, this.world.startPos.heading);
     this.bmw.group.position.set(this.physics.x, 0, this.physics.z);
     this.bmw.group.rotation.y = this.physics.heading;
@@ -510,7 +512,7 @@ export class SimulatorEngine {
     this.engineRunning = !this.engineRunning;
     if (this.engineRunning) {
       this.audio.playEngineStartup();
-      this.onToast?.('BMW M5 mühərriki işə salındı.');
+      this.onToast?.(getVehicleProfile(this.config.vehicleModel).name + ' mühərriki işə salındı.');
     } else {
       this.audio.playEngineShutdown();
       this.onToast?.('Mühərrik söndürüldü.');
@@ -924,16 +926,17 @@ export class SimulatorEngine {
     const rightZ = -sinH;
 
     if (this.cameraMode === 'first') {
+      const [sx, sy, sz] = getVehicleProfile(this.config.vehicleModel).scale;
       // Driver eye position inside M5 cabin (left-hand drive X = -0.36, Y = 1.18, Z = -0.05)
       this._camDesiredPos.set(
-        this.physics.x + rightX * -0.36 - fwdX * 0.05,
-        1.19,
-        this.physics.z + rightZ * -0.36 - fwdZ * 0.05
+        this.physics.x + rightX * -0.36 * sx - fwdX * 0.05 * sz,
+        1.19 * sy,
+        this.physics.z + rightZ * -0.36 * sx - fwdZ * 0.05 * sz
       );
       this._camDesiredLook.set(
-        this.physics.x + rightX * -0.36 + fwdX * 22,
-        1.04,
-        this.physics.z + rightZ * -0.36 + fwdZ * 22
+        this.physics.x + rightX * -0.36 * sx + fwdX * 22,
+        1.04 * sy,
+        this.physics.z + rightZ * -0.36 * sx + fwdZ * 22
       );
       this.camera.position.copy(this._camDesiredPos);
       this.camera.lookAt(this._camDesiredLook);

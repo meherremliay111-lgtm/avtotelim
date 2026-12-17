@@ -8,6 +8,8 @@ export type GameMode = 'training' | 'free' | 'exam';
 export type HeadlightMode = 'off' | 'low' | 'high' | 'fog';
 export type IndicatorState = 'none' | 'left' | 'right' | 'hazard';
 
+export type VehicleModelId = 'bmw_m5' | 'mercedes_e' | 'toyota_prius' | 'hyundai_elantra' | 'kia_rio' | 'lada_2107';
+
 export type VehicleColorId = 'marina_bay' | 'frozen_black' | 'alpine_white' | 'toronto_red' | 'donington_grey';
 
 export interface VehicleConfig {
@@ -30,6 +32,7 @@ export interface SimulationConfig {
   timeOfDay: TimeOfDay;
   trafficDensity: TrafficDensity;
   vehicleColor: VehicleColorId;
+  vehicleModel?: VehicleModelId;
 }
 
 export interface VehicleTelemetry {
@@ -101,6 +104,7 @@ export interface TrainingState {
 }
 
 export interface ExamResultSummary {
+  vehicleModel?: VehicleModelId;
   id: string;
   dateIso: string;
   mode: GameMode;

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Award, CheckCircle2, Scale, Trash2, XCircle } from 'lucide-react';
+import { getVehicleProfile } from '../data/vehicleProfiles';
 import { ExamResultSummary } from '../sim/types';
 
 interface ResultsStatsViewProps {
@@ -110,7 +111,7 @@ export const ResultsStatsView: React.FC<ResultsStatsViewProps> = ({
                         {WEATHER_LABELS[r.weather]} ({r.timeOfDay === 'night' ? 'Gecə' : 'Gündüz'})
                       </div>
                       <div className="text-xs text-slate-400 tabular-nums">
-                        {new Date(r.dateIso).toLocaleString('az-AZ')} · {r.distanceMeters} m · {r.durationSec} san
+                        {getVehicleProfile(r.vehicleModel).name} · {new Date(r.dateIso).toLocaleString('az-AZ')} · {r.distanceMeters} m · {r.durationSec} san
                       </div>
                     </div>
                   </div>

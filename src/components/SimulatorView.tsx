@@ -25,6 +25,7 @@ import {
   Wind,
   X,
 } from 'lucide-react';
+import { getVehicleProfile } from '../data/vehicleProfiles';
 import { ROAD_SIGNS } from '../data/roadSigns';
 import { loadAudioSettings } from '../sim/audio';
 import { AudioSettings } from '../sim/audioTypes';
@@ -82,6 +83,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
         timeOfDay: config.timeOfDay,
         trafficDensity: config.trafficDensity,
         vehicleColor: config.vehicleColor,
+        vehicleModel: config.vehicleModel,
       },
       (snapshot) => {
         setHud(snapshot);
@@ -104,6 +106,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
     config.timeOfDay,
     config.trafficDensity,
     config.vehicleColor,
+    config.vehicleModel,
   ]);
 
   // Save finished exam automatically once
@@ -112,6 +115,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
       savedExamRef.current = true;
       const summary: ExamResultSummary = {
         id: `exam_${Date.now()}`,
+        vehicleModel: config.vehicleModel || 'bmw_m5',
         dateIso: new Date().toISOString(),
         mode: config.mode,
         environment: config.environment,
@@ -241,7 +245,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
 
           <div className="hidden md:flex flex-col">
             <span className="text-xs font-semibold text-white">
-              BMW M5 · {config.mode === 'exam' ? 'İmtahan Rejimi' : config.mode === 'training' ? 'Təlim Rejimi' : 'Sərbəst Sürüş'}
+              {getVehicleProfile(config.vehicleModel).name} · {config.mode === 'exam' ? 'İmtahan Rejimi' : config.mode === 'training' ? 'Təlim Rejimi' : 'Sərbəst Sürüş'}
             </span>
             <span className="text-[11px] text-slate-400">
               {t?.inZoneLabel || 'Yüklənir...'}

@@ -1,3 +1,4 @@
+import { getVehicleProfile, type VehicleProfile } from '../data/vehicleProfiles';
 import { ControlInputs, GearMode, VehicleTelemetry, WeatherType } from './types';
 
 const GEAR_MAX_SPEEDS = [0, 42, 74, 112, 152, 194, 235, 260, 285];
@@ -17,8 +18,9 @@ export class VehiclePhysics {
   public wheelSpinAngle = 0;
   public distanceMeters = 0;
 
-  private readonly wheelbase = 2.98; // BMW M5 F90 wheelbase ~2.982 m
-  private readonly maxSteer = 0.58; // ~33 deg
+  constructor(private readonly profile: VehicleProfile = getVehicleProfile()) {}
+  private get wheelbase() { return this.profile.wheelbase; }
+  private get maxSteer() { return this.profile.steering; }
 
   public reset(startX: number, startZ: number, startHeading: number): void {
     this.x = startX;
@@ -74,7 +76,7 @@ export class VehiclePhysics {
         // Automatic transmission creep (~7 km/h) when brake is released
         if (inputs.throttle > 0.02) {
           const torqueCurve = Math.max(0.35, 1.0 - speedKmh / 270);
-          driveForce = inputs.throttle * 7.8 * torqueCurve * gripFactor;
+          driveForce = inputs.throttle * this.profile.acceleration * torqueCurve * gripFactor;
         } else if (inputs.brake < 0.05 && !handbrakeEngaged && this.speedMs < 2.2) {
           driveForce = 1.45;
         }
@@ -111,7 +113,8 @@ export class VehiclePhysics {
     if (this.gear === 'P') this.speedMs = 0;
 
     // Max speeds
-    if (this.speedMs > 70) this.speedMs = 70; // 252 km/h cap
+    const maxSpeed = this.profile.maxSpeedKmh / 3.6;
+    if (this.speedMs > maxSpeed) this.speedMs = maxSpeed;
     if (this.speedMs < -12.5) this.speedMs = -12.5; // 45 km/h reverse cap
 
     // 3. Bicycle kinematics integration
@@ -124,7 +127,7 @@ export class VehiclePhysics {
       this.z += forwardZ * this.speedMs * clampedDt;
       const stepDist = Math.abs(this.speedMs * clampedDt);
       this.distanceMeters += stepDist;
-      this.wheelSpinAngle -= (this.speedMs * clampedDt) / 0.35;
+      this.wheelSpinAngle -= (this.speedMs * clampedDt) / (0.35 * this.profile.scale[1]);
     }
 
     // 4. Simulated 8-speed M Steptronic RPM & gear step

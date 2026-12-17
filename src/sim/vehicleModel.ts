@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getVehicleProfile, type VehicleProfile } from '../data/vehicleProfiles';
 
 export interface BmwM5Rig {
   group: THREE.Group;
@@ -127,7 +128,9 @@ function createWheelAssembly(radius = 0.35, width = 0.26): { pivot: THREE.Group;
   return { pivot, rollGroup };
 }
 
-export function buildBmwM5(colorHex: string, showTrainingSign: boolean): BmwM5Rig {
+export function buildBmwM5(colorHex: string, showTrainingSign: boolean, profile: VehicleProfile = getVehicleProfile()): BmwM5Rig {
+  const model = profile.id;
+  const isBMW = model === 'bmw_m5';
   const group = new THREE.Group();
   const bodyTiltGroup = new THREE.Group();
   group.add(bodyTiltGroup);
@@ -185,15 +188,15 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean): BmwM5Ri
 
   const frontSplitter = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.06, 0.38), carbonMat);
   frontSplitter.position.set(0, 0.24, -2.42);
-  bodyTiltGroup.add(frontSplitter);
+  if (isBMW || model === 'hyundai_elantra') bodyTiltGroup.add(frontSplitter);
 
   // Lower air intake grille
   const airIntake = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.16, 0.08), trimMat);
   airIntake.position.set(0, 0.34, -2.53);
   bodyTiltGroup.add(airIntake);
 
-  // BMW Signature Double Kidney Grille (at -Z front)
-  for (const side of [-1, 1]) {
+  // Model-specific front grille treatment
+  if (isBMW) for (const side of [-1, 1]) {
     const kidneyFrame = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.06), trimMat);
     kidneyFrame.position.set(side * 0.21, 0.57, -2.47);
     bodyTiltGroup.add(kidneyFrame);
@@ -203,7 +206,21 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean): BmwM5Ri
     bodyTiltGroup.add(kidneyInner);
   }
 
-  // Hood with M5 power bulge
+  if (!isBMW) {
+    const [width,height] = profile.grille;
+    const grilleFrame = new THREE.Mesh(new THREE.BoxGeometry(width + 0.05, height + 0.035, 0.07), model === 'lada_2107' || model === 'mercedes_e' ? chromeMat : trimMat);
+    grilleFrame.position.set(0, 0.57, -2.48);
+    bodyTiltGroup.add(grilleFrame);
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.08), trimMat);
+    grille.position.set(0, 0.57, -2.52);
+    bodyTiltGroup.add(grille);
+    for (let i=1; i<= (model === 'mercedes_e' ? 3 : model === 'lada_2107' ? 4 : 2); i++) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(width * 0.92, 0.014, 0.025), model === 'mercedes_e' || model === 'lada_2107' ? chromeMat : carbonMat);
+      bar.position.set(0, 0.57 - height / 2 + height * i / (model === 'mercedes_e' ? 4 : model === 'lada_2107' ? 5 : 3), -2.57);
+      bodyTiltGroup.add(bar);
+    }
+  }
+  // Hood
   const hood = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.12, 1.56), paintMat);
   hood.position.set(0, 0.84, -1.62);
   hood.rotation.x = 0.06;
@@ -213,10 +230,10 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean): BmwM5Ri
   const powerDome = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.06, 1.2), paintMat);
   powerDome.position.set(0, 0.89, -1.55);
   powerDome.rotation.x = 0.06;
-  bodyTiltGroup.add(powerDome);
+  if (isBMW) bodyTiltGroup.add(powerDome);
 
   // Cabin roof & pillars (hollow inside for First-Person cockpit view!)
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.08, 1.85), carbonMat);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.08, 1.85), isBMW ? carbonMat : paintMat);
   roof.position.set(0, 1.38, 0.18);
   roof.castShadow = true;
   bodyTiltGroup.add(roof);
@@ -270,17 +287,38 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean): BmwM5Ri
   trunk.position.set(0, 0.86, 1.98);
   trunk.castShadow = true;
   bodyTiltGroup.add(trunk);
+  if (model === 'toyota_prius') {
+    // Extended liftback roof silhouette and inclined rear deck.
+    roof.scale.z = 1.18;
+    roof.position.z = 0.08;
+    trunk.position.y = 1.02;
+    trunk.scale.z = 1.15;
+    trunk.rotation.x = -0.15;
+    rearGlass.position.set(0, 1.24, 1.43);
+    rearGlass.scale.y = 1.25;
+    rearGlass.rotation.x = 1.16;
+  } else if (model === 'lada_2107') {
+    // Angular classic sedan: upright window and flatter hood, chrome bumpers.
+    roof.scale.z = 1.08;
+    hood.rotation.x = 0;
+    windshield.rotation.x = -0.65;
+    rearGlass.rotation.x = 0.7;
+    frontBumper.material = chromeMat;
+    const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.13, 0.15), chromeMat);
+    rearBumper.position.set(0, 0.42, 2.47);
+    bodyTiltGroup.add(rearBumper);
+  }
 
   const spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.05, 0.12), carbonMat);
   spoiler.position.set(0, 0.95, 2.38);
-  bodyTiltGroup.add(spoiler);
+  if (isBMW) bodyTiltGroup.add(spoiler);
 
   // Rear diffuser & Quad M exhaust pipes
   const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.18, 0.16), carbonMat);
   diffuser.position.set(0, 0.28, 2.41);
   bodyTiltGroup.add(diffuser);
 
-  for (const offset of [-0.62, -0.46, 0.46, 0.62]) {
+  for (const offset of (isBMW ? [-0.62, -0.46, 0.46, 0.62] : model === 'toyota_prius' ? [] : [-0.57])) {
     const tipGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.14, 12);
     tipGeo.rotateX(Math.PI / 2);
     const tip = new THREE.Mesh(tipGeo, chromeMat);
@@ -289,7 +327,7 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean): BmwM5Ri
   }
 
   // Azerbaijan License Plates (front & rear: 90-MB-202)
-  const plateTex = createPlateTexture('90-MB-202');
+  const plateTex = createPlateTexture(profile.plate);
   const plateMat = new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.4 });
   const frontPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.12), plateMat);
   frontPlate.position.set(0, 0.36, -2.55);
@@ -314,6 +352,7 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean): BmwM5Ri
       roughness: 0.1,
     });
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.11, 0.08), hlMat);
+    hl.scale.set(profile.lamp[0], profile.lamp[1], 1);
     hl.position.set(side * 0.66, 0.61, -2.44);
     bodyTiltGroup.add(hl);
     headlightMeshes.push(hl);
@@ -361,6 +400,7 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean): BmwM5Ri
       roughness: 0.15,
     });
     const tail = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.07), tailMat);
+    tail.scale.set(model === 'toyota_prius' ? 0.48 : model === 'lada_2107' ? 1.05 : 1, model === 'toyota_prius' ? 2.1 : model === 'lada_2107' ? 1.6 : isBMW ? 1 : 0.86, 1);
     tail.position.set(side * 0.66, 0.72, 2.44);
     bodyTiltGroup.add(tail);
     brakeLightMeshes.push(tail);
@@ -440,7 +480,7 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean): BmwM5Ri
     new THREE.MeshStandardMaterial({ color: 0xdc2626 })
   );
   topStripe.position.y = 0.165;
-  steeringWheel.add(topStripe);
+  if (isBMW) steeringWheel.add(topStripe);
 
   bodyTiltGroup.add(steeringWheel);
 
@@ -503,6 +543,7 @@ export function buildBmwM5(colorHex: string, showTrainingSign: boolean): BmwM5Ri
   rr.pivot.position.set(0.88, 0.35, 1.48);
   group.add(rr.pivot);
 
+  group.scale.set(...profile.scale);
   return {
     group,
     bodyTiltGroup,
