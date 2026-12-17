@@ -7,8 +7,18 @@ permissions:
   contents: read
 jobs:
   simulator-test:
+    name: ${{ matrix.model }} — ${{ matrix.transmission }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        model: ['BMW M5','Mercedes-Benz E-Class','Toyota Prius','Hyundai Elantra','Kia Rio','Lada 2107']
+        transmission: ['automatic','manual']
+    env:
+      TEST_MODEL: ${{ matrix.model }}
+      TEST_TRANSMISSION: ${{ matrix.transmission }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,7 +39,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: 3d-audio-validation
+          name: 3d-audio-validation-${{ matrix.model }}-${{ matrix.transmission }}
           path: validation-artifacts/
           retention-days: 3
           if-no-files-found: ignore

@@ -3,7 +3,10 @@ import { chromium } from 'playwright';
 import { mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 
-const models=['BMW M5','Mercedes-Benz E-Class','Toyota Prius','Hyundai Elantra','Kia Rio','Lada 2107'];
+const models=['BMW M5','Mercedes-Benz E-Class','Toyota Prius','Hyundai Elantra','Kia Rio','Lada 2107'].filter(n=>!process.env.TEST_MODEL||n===process.env.TEST_MODEL);
+assert(models.length>0);
+const transmissions=['automatic','manual'].filter(n=>!process.env.TEST_TRANSMISSION||n===process.env.TEST_TRANSMISSION);
+assert(transmissions.length>0);
 const url=process.env.APP_URL || 'http://127.0.0.1:4173/';
 await mkdir('validation-artifacts',{recursive:true});
 const browser=await chromium.launch({
@@ -68,7 +71,7 @@ const waitAudio=(page,min)=>page.waitForFunction(v=>{const s=window.__validation
 const waitQuiet=page=>page.waitForFunction(()=>{const s=window.__validation.sample();return s&&s.rms<0.001;},null,{timeout:15000});
 try {
  for(const [index,model] of models.entries()){
-  for(const mode of ['automatic','manual']){
+  for(const mode of transmissions){
     const label=model+' / '+mode;
     console.log('\nBEGIN '+label);
     const context=await browser.newContext({viewport:{width:1000,height:700},deviceScaleFactor:1});
@@ -171,5 +174,5 @@ try {
  console.log('Idle engine frequencies:',JSON.stringify(idlePitches));
  if(idlePitches.length===6)assert.equal(new Set(idlePitches.map(([_,hz])=>Math.round(hz))).size,6,'Expected distinct engine voices');
  if(failures.length)throw new Error(failures.join('\n'));
- console.log('ALL 12 3D driving/audio tests passed');
+ console.log('ALL '+(models.length*transmissions.length)+' 3D driving/audio tests passed');
 }finally{await browser.close();}
